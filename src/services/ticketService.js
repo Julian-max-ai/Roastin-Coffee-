@@ -1,7 +1,7 @@
 'use strict';
 const Ticket = require('../models/Ticket');
 const GuildConfig = require('../models/GuildConfig');
-const { getText } = require('../utils/texts');
+const { getText, renderMessage } = require('../utils/texts');
 const { logCard, successCard, errorCard, ticketRatingCard } = require('../ui');
 const { EMOJI, COLORS, TICKET_CLOSE_DELAY_MS } = require('../theme');
 const { audit } = require('../utils/audit');
@@ -108,11 +108,11 @@ async function closeTicket(client, ticketId, { closedBy, reason, source }) {
   if (transcriptChId) {
     const tCh = await client.channels.fetch(transcriptChId).catch(() => null);
     if (tCh) {
-      const openedAt = updated.createdAt ? new Date(updated.createdAt) : null;
+      const openedAt = updated.openedAt ? new Date(updated.openedAt) : null;
       const closedAt = new Date();
       const durationMs = openedAt ? closedAt - openedAt : 0;
       const durationStr = durationMs > 0 ? `${Math.floor(durationMs / 3600000)}h ${Math.floor((durationMs % 3600000) / 60000)}m` : 'N/A';
-      const firstReplyStr = updated.firstStaffReplyAt ? `<t:${Math.floor(new Date(updated.firstStaffReplyAt).getTime() / 1000)}:R>` : 'N/A';
+      const firstReplyStr = updated.firstStaffReplyAt ? `${Math.floor((new Date(updated.firstStaffReplyAt) - openedAt) / 60000)} min` : 'N/A';
       const closedByDisplay = closedBy === 'system' ? 'Automatic' : `<@${closedBy}>`;
 
       const summaryCard = (require('../ui')).card({

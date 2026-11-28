@@ -62,7 +62,7 @@ const EMOJI = {
 
 const BRAND = {
   name:    "Roastin' Coffee",
-  sub:     'PR System',
+  sub:     'Public Relations System',
   logoUrl: process.env.BRAND_LOGO_URL || null,
 };
 

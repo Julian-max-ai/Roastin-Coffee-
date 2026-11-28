@@ -1,5 +1,5 @@
 'use strict';
-const { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ChannelType, PermissionFlagsBits } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ChannelType, PermissionFlagsBits, MessageFlags } = require('discord.js');
 const { SETUP_STEPS, checkStatus } = require('./steps');
 const GuildConfig = require('../models/GuildConfig');
 const { card, infoCard, successCard, errorCard } = require('../ui');
@@ -25,7 +25,7 @@ async function renderStep(interaction, stepId, isUpdate = false) {
   const { guildId, guild } = interaction;
   const cfg = await GuildConfig.findOne({ guildId });
   const stepIdx = SETUP_STEPS.findIndex(s => s.id === stepId);
-  if (stepIdx === -1) return interaction.reply({ content: 'Unknown step.', ephemeral: true });
+  if (stepIdx === -1) return interaction.reply({ content: 'Unknown step.', flags: MessageFlags.Ephemeral });
 
   const step = SETUP_STEPS[stepIdx];
   const done = checkStatus(step.id, cfg, guild);
@@ -154,24 +154,24 @@ async function handleSetupAction(interaction, stepId, action) {
   // Step-specific actions
   if (stepId === 'roles') {
     if (action === 'createAdmin') {
-      const role = await guild.roles.create({ name: 'PR Admin', color: 0x5865F2 }).catch(() => null);
+      const role = await guild.roles.create({ name: 'Public Relations Admin', color: 0x5865F2 }).catch(() => null);
       if (role) {
         await GuildConfig.findOneAndUpdate({ guildId }, { $addToSet: { adminRoles: role.id } }, { upsert: true });
-        await interaction.followUp({ content: `Created role: ${role.name}`, ephemeral: true }).catch(() => {});
+        await interaction.followUp({ content: `Created role: ${role.name}`, flags: MessageFlags.Ephemeral }).catch(() => {});
       }
       await renderStep(interaction, stepId, true);
     } else if (action === 'createStaff') {
-      const role = await guild.roles.create({ name: 'PR Staff', color: 0x57F287 }).catch(() => null);
+      const role = await guild.roles.create({ name: 'Public Relations Staff', color: 0x57F287 }).catch(() => null);
       if (role) {
         await GuildConfig.findOneAndUpdate({ guildId }, { $addToSet: { prStaffRoles: role.id } }, { upsert: true });
-        await interaction.followUp({ content: `Created role: ${role.name}`, ephemeral: true }).catch(() => {});
+        await interaction.followUp({ content: `Created role: ${role.name}`, flags: MessageFlags.Ephemeral }).catch(() => {});
       }
       await renderStep(interaction, stepId, true);
     } else if (action === 'createRep') {
       const role = await guild.roles.create({ name: 'Partner Rep', color: 0xFEE75C }).catch(() => null);
       if (role) {
         await GuildConfig.findOneAndUpdate({ guildId }, { $addToSet: { partnerRepRoles: role.id } }, { upsert: true });
-        await interaction.followUp({ content: `Created role: ${role.name}`, ephemeral: true }).catch(() => {});
+        await interaction.followUp({ content: `Created role: ${role.name}`, flags: MessageFlags.Ephemeral }).catch(() => {});
       }
       await renderStep(interaction, stepId, true);
     }
@@ -179,9 +179,9 @@ async function handleSetupAction(interaction, stepId, action) {
 
   if (stepId === 'channels') {
     if (action === 'createAll') {
-      const category = await guild.channels.create({ name: "Roastin' PR", type: ChannelType.GuildCategory }).catch(() => null);
+      const category = await guild.channels.create({ name: "Roastin' Public Relations", type: ChannelType.GuildCategory }).catch(() => null);
       if (!category) {
-        await interaction.followUp({ content: 'Failed to create category. Check bot permissions.', ephemeral: true }).catch(() => {});
+        await interaction.followUp({ content: 'Failed to create category. Check bot permissions.', flags: MessageFlags.Ephemeral }).catch(() => {});
         return;
       }
       const created = [];
@@ -212,7 +212,7 @@ async function handleSetupAction(interaction, stepId, action) {
         { id: interaction.client.user.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.EmbedLinks] },
       ] }).catch(() => null);
       if (ch5) { created.push(ch5.name); await GuildConfig.findOneAndUpdate({ guildId }, { partnerListChannel: ch5.id }, { upsert: true }); }
-      await interaction.followUp({ content: `Created: ${created.join(', ')}`, ephemeral: true }).catch(() => {});
+      await interaction.followUp({ content: `Created: ${created.join(', ')}`, flags: MessageFlags.Ephemeral }).catch(() => {});
       await renderStep(interaction, stepId, true);
     }
   }
@@ -222,12 +222,12 @@ async function handleSetupAction(interaction, stepId, action) {
       const cat = await guild.channels.create({ name: 'Tickets', type: ChannelType.GuildCategory }).catch(() => null);
       if (cat) {
         await GuildConfig.findOneAndUpdate({ guildId }, { ticketCategory: cat.id }, { upsert: true });
-        await interaction.followUp({ content: `Created category: ${cat.name}`, ephemeral: true }).catch(() => {});
+        await interaction.followUp({ content: `Created category: ${cat.name}`, flags: MessageFlags.Ephemeral }).catch(() => {});
       }
       await renderStep(interaction, stepId, true);
     } else if (action === 'initTypes') {
       // Delegate to ticket setup
-      await interaction.followUp({ content: 'Run /ticket setup to initialize ticket types.', ephemeral: true }).catch(() => {});
+      await interaction.followUp({ content: 'Run /ticket setup to initialize ticket types.', flags: MessageFlags.Ephemeral }).catch(() => {});
     }
   }
 
@@ -240,7 +240,7 @@ async function handleSetupAction(interaction, stepId, action) {
 
   if (stepId === 'dweeb') {
     if (action === 'testTicket') {
-      await interaction.followUp({ content: 'Use /ticket open to create a test ticket.', ephemeral: true }).catch(() => {});
+      await interaction.followUp({ content: 'Use /ticket open to create a test ticket.', flags: MessageFlags.Ephemeral }).catch(() => {});
     }
   }
 }

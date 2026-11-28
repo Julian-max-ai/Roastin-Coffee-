@@ -27,6 +27,7 @@ async function reviewRemindersJob(client, setLastRun) {
       const reqMap = new Map(requests.map(r => [r.partnerId.toString(), r]));
       const submissions = await ReviewSubmission.find({ guildId: cfg.guildId, month }).catch(() => []);
       const doneIds = new Set(submissions.map(s => s.partnerId.toString()));
+      const partners = await Partner.find({ guildId: cfg.guildId, status: 'active' }).catch(() => []);
 
       for (const partner of partners) {
         try {
@@ -59,7 +60,24 @@ async function reviewRemindersJob(client, setLastRun) {
           } else if (partnerCh && reqAge >= reminderDays && !rr.remindedAt) {
             // Reminder
             await ReviewRequest.findByIdAndUpdate(rr._id, { remindedAt: now });
-            await partnerCh.send({ ...card({
+            const { renderMessage } = require('../../utils/texts');
+            const systemRows = [];
+            if (cfg.reviewMode === 'link' && cfg.reviewLink) {
+              systemRows.push({ type: 2, style: 5, label: 'Complete Review', url: cfg.reviewLink });
+            } else {
+              systemRows.push({ type: 2, style: 1, custom_id: `review_start:${partner._id}`, label: 'Start Review' });
+            }
+            const rendered = renderMessage(cfg, 'review_reminder', {
+              partner: partner.name,
+              rep: `<@${partner.representativeId}>`,
+              reps: `<@${partner.representativeId}>`,
+              month,
+            }, systemRows);
+            let reminderPayload;
+            if (rendered) {
+              reminderPayload = rendered;
+            } else {
+              reminderPayload = card({
               title: `${EMOJI.reminder} Review Reminder`,
               description: getText(cfg, 'review_reminder', { partner: partner.name, rep: `<@${partner.representativeId}>`, month }) +
                 (cfg.reviewMode === 'link' && cfg.reviewLink
@@ -68,7 +86,9 @@ async function reviewRemindersJob(client, setLastRun) {
               color: COLORS.warning,
               buttons: [],
               ephemeral: false,
-            }), allowedMentions: { users: [partner.representativeId] } }).catch(() => {});
+            });
+            }
+            await partnerCh.send({ ...reminderPayload, allowedMentions: { users: [partner.representativeId] } }).catch(() => {});
           }
         } catch (err) {
           console.error('[scheduler] reviewReminder partner error:', err.message);

@@ -1,6 +1,6 @@
-# ☕ Roastin Coffee — PR Bot
+# ☕ Roastin Coffee — Public Relations Bot
 
-Discord PR bot for the Roblox café group **Roastin' Coffee**. Manages partners, infractions, tickets, monthly reviews and event requests across multiple Discord servers.
+Discord Public Relations bot for the Roblox café group **Roastin' Coffee**. Manages partners, infractions, tickets, monthly reviews and event requests across multiple Discord servers.
 
 ## Commands
 
@@ -27,7 +27,7 @@ Build your ticket panel on [dweeb.faizo.net](https://dweeb.faizo.net) and set bu
 |-------------|----------|
 | General Question | `ticket_open:general` |
 | Partnership Request | `ticket_open:partnership` |
-| PR Report | `ticket_open:report` |
+| Public Relations Report | `ticket_open:report` |
 
 Then use `/dweeb send` to post the panel to your channel.
 

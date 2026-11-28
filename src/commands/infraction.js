@@ -1,5 +1,5 @@
 'use strict';
-const { SlashCommandBuilder, PermissionFlagsBits, ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder } = require('discord.js');
+const { SlashCommandBuilder, PermissionFlagsBits, ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, MessageFlags } = require('discord.js');
 const Partner    = require('../models/Partner');
 const Infraction = require('../models/Infraction');
 const GuildConfig = require('../models/GuildConfig');
@@ -7,7 +7,7 @@ const { infractionCard, infractionListCard, infractionEscalationCard, infraction
 const { cap, ts, strikeBar, truncate } = require('../utils/format');
 const { paginate } = require('../utils/pagination');
 const { isStaff } = require('../utils/permissions');
-const { getText } = require('../utils/texts');
+const { getText, renderMessage } = require('../utils/texts');
 const { EMOJI, STRIKE_LIMIT, PAGE_SIZE, COLORS } = require('../theme');
 const { audit } = require('../utils/audit');
 
@@ -24,7 +24,7 @@ function computeExpiry(type, cfg) {
 }
 
 function updatePartnerStatus(partner, activeStrikes, cfg) {
-  const limit = STRIKE_LIMIT;
+  const limit = cfg?.automation?.strikeLimit ?? STRIKE_LIMIT;
   if (activeStrikes >= limit) return 'inactive';
   if (activeStrikes >= limit - 1) return 'probation';
   return 'active';
@@ -84,7 +84,7 @@ module.exports = {
   },
 
   async execute(interaction) {
-    await interaction.deferReply({ ephemeral: true });
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const { guildId } = interaction;
     const sub = interaction.options.getSubcommand();
     const cfg = await GuildConfig.findOne({ guildId });
@@ -117,7 +117,8 @@ module.exports = {
         } catch { dmFailed = true; }
       }
 
-      const card = infractionCard(infraction, partner, interaction.user.id, activeStrikes, STRIKE_LIMIT, dmFailed, false, cfg);
+      const { renderInfractionCard } = require('../ui');
+      const card = renderInfractionCard(infraction, partner, interaction.user.id, activeStrikes, STRIKE_LIMIT, dmFailed, false, cfg);
       await interaction.editReply(card);
 
       // Send infraction notice to partner channel
@@ -236,7 +237,8 @@ module.exports = {
       if (ch) await ch.send(infractionAppealCard(inf, partner, reason, interaction.user.id)).catch(() => {});
     }
 
-    return interaction.reply(successCard('Your appeal has been submitted.'));
+    const { getText } = require('../utils/texts');
+    return interaction.reply(successCard(getText(cfg, 'appeal_received', { partner: partner?.name || '', rep: `<@${interaction.user.id}>` })));
   },
 
   async handleInfractionEscalationDecision(interaction) {

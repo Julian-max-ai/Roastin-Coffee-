@@ -1,5 +1,5 @@
 'use strict';
-const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
+const { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
 const mongoose = require('mongoose');
 const GuildConfig = require('../models/GuildConfig');
 const { doctorCard, errorCard } = require('../ui');
@@ -12,7 +12,7 @@ module.exports = {
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
 
   async execute(interaction) {
-    await interaction.deferReply({ ephemeral: true });
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const { guildId, client } = interaction;
     const checks = [];
 
@@ -29,7 +29,7 @@ module.exports = {
     if (!cfg?.announcementChannel) missing.push('Announcement Channel');
     if (!cfg?.logChannel) missing.push('Log Channel');
     if (!cfg?.ticketCategory) missing.push('Ticket Category');
-    if (!cfg?.prStaffRoles?.length) missing.push('PR Staff Roles');
+    if (!cfg?.prStaffRoles?.length) missing.push('Public Relations Staff Roles');
     if (!cfg?.transcriptChannel) missing.push('Transcript Channel');
     checks.push({ name: 'Config', ok: missing.length === 0, detail: missing.length ? `Missing: ${missing.join(', ')}` : 'All set' });
 
@@ -46,6 +46,25 @@ module.exports = {
     }
     checks.push({ name: 'Channel Permissions', ok: permIssues.length === 0, detail: permIssues.length ? `No access: ${permIssues.join(', ')}` : 'OK' });
 
+    // Message Content Intent status
+    const messageContent = client.intents.has('GuildMessageContent') || process.env.ENABLE_MESSAGE_CONTENT === 'true';
+    checks.push({ name: 'Message Content Intent', ok: messageContent === true || messageContent === 'true', detail: messageContent ? 'Enabled' : 'Disabled (set ENABLE_MESSAGE_CONTENT=true)' });
+
+    // Bot rights in partner channels
+    const Partner = require('../models/Partner');
+    const partners = await Partner.find({ guildId, channelId: { $ne: null } }).catch(() => []);
+    const partnerPermIssues = [];
+    for (const p of partners.slice(0, 10)) {
+      try {
+        const ch = await client.channels.fetch(p.channelId).catch(() => null);
+        if (!ch) { partnerPermIssues.push(p.name); continue; }
+        const me = ch.guild.members.cache.get(client.user.id) || await ch.guild.members.fetch(client.user.id).catch(() => null);
+        const perms = ch.permissionsFor(me);
+        if (!perms || !perms.has('ViewChannel') || !perms.has('SendMessages') || !perms.has('EmbedLinks') || !perms.has('ManageMessages')) partnerPermIssues.push(p.name);
+      } catch { partnerPermIssues.push(p.name || '?'); }
+    }
+    checks.push({ name: 'Partner Channel Rights', ok: partnerPermIssues.length === 0, detail: partnerPermIssues.length ? `${partnerPermIssues.length} partner channel(s) with insufficient bot rights` : 'OK' });
+
     // Cron last run
     const jobs = ['ticketInactivity', 'ticketCloseRequest', 'closedTicketCleanup', 'infractionExpiry', 'reviewReminders', 'eventReminders', 'anniversaries'];
     for (const job of jobs) {
@@ -54,7 +73,6 @@ module.exports = {
     }
 
     // Partner channel missing
-    const Partner = require('../models/Partner');
     // Partner channel check
     const partners = await (require('../models/Partner')).find({ guildId }).catch(() => []);
     const missingChannels = partners.filter(p => p.channelMissing).length;

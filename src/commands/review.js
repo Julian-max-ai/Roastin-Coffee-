@@ -1,5 +1,5 @@
 'use strict';
-const { SlashCommandBuilder, PermissionFlagsBits, ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder } = require('discord.js');
+const { SlashCommandBuilder, PermissionFlagsBits, ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, MessageFlags } = require('discord.js');
 const GuildConfig        = require('../models/GuildConfig');
 const Partner            = require('../models/Partner');
 const ReviewSubmission   = require('../models/ReviewSubmission');
@@ -26,12 +26,13 @@ module.exports = {
     .addSubcommand(s => s.setName('status').setDescription('Show review completion status for the current month.')),
 
   async execute(interaction) {
-    await interaction.deferReply({ ephemeral: true });
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const sub = interaction.options.getSubcommand();
 
     if (sub === 'send') {
-      const count = await sendMonthlyReviews(interaction.client, interaction.guildId);
-      return interaction.editReply(successCard(`Monthly review sent to **${count}** partner(s).`));
+      const result = await sendMonthlyReviews(interaction.client, interaction.guildId);
+      const failed = result.failed.length ? `\n**Failed:** ${result.failed.map(f => `• ${f.partner} (${f.reason})`).join('\n')}` : '';
+      return interaction.editReply(successCard(`Monthly review sent to **${result.sent}** partner(s) (${result.skippedExisting} already had a pending review).${failed}`));
     }
 
     if (sub === 'status') {
@@ -55,7 +56,7 @@ async function sendMonthlyReviews(client, targetGuildId = null) {
     ? await GuildConfig.find({ guildId: targetGuildId })
     : await GuildConfig.find({});
 
-  let total = 0;
+  const result = { sent: 0, skippedExisting: 0, failed: [] };
   for (const cfg of configs) {
     try {
       const partners = await Partner.find({ guildId: cfg.guildId, status: 'active' });
@@ -67,7 +68,10 @@ async function sendMonthlyReviews(client, targetGuildId = null) {
         // Check if already sent this month
         const ReviewRequest = require('../models/ReviewRequest');
         const existing = await ReviewRequest.findOne({ guildId: cfg.guildId, partnerId: partner._id, month }).catch(() => null);
-        if (existing) continue;
+        if (existing) {
+          result.skippedExisting++;
+          continue;
+        }
 
         // Resolve partner channel
         let channel = null;
@@ -76,6 +80,7 @@ async function sendMonthlyReviews(client, targetGuildId = null) {
         }
         if (!channel) {
           await Partner.findByIdAndUpdate(partner._id, { channelMissing: true }).catch(() => {});
+          result.failed.push({ partner: partner.name, reason: 'No partner channel' });
           if (cfg.logChannel) {
             const logCh = await client.channels.fetch(cfg.logChannel).catch(() => {});
             if (logCh) await logCh.send(errorCard(`Partner **${partner.name}** channel is missing or inaccessible.`)).catch(() => {});
@@ -88,18 +93,48 @@ async function sendMonthlyReviews(client, targetGuildId = null) {
         // Ping all reps
         await channel.send({ content: reps.map(r => `<@${r}>`).join(' '), allowedMentions: { users: reps } }).catch(() => {});
 
-        // Send review card with partner links
-        const { getText } = require('../utils/texts');
+        // Send review card — use dweeb design if set, otherwise standard card
+        const { renderMessage, getText } = require('../utils/texts');
+        const { reviewCard } = require('../ui');
         const reviewText = getText(cfg, 'review_intro', { partner: partner.name, rep: `<@${partner.representativeId}>`, month });
-        const card = reviewCard(partner, month, reviewText, cfg.reviewMode, cfg.reviewLink);
-        const msg = await channel.send(card).catch(() => null);
+        const systemRows = [];
+        if (cfg.reviewMode === 'link' && cfg.reviewLink) {
+          systemRows.push({ type: 2, style: 5, label: 'Complete Review', url: cfg.reviewLink });
+        } else {
+          systemRows.push({ type: 2, style: 1, custom_id: `review_start:${partner._id}`, label: 'Start Review' });
+        }
+        const rendered = renderMessage(cfg, 'review_intro', {
+          partner: partner.name,
+          rep: `<@${partner.representativeId}>`,
+          reps: reps.map(r => `<@${r}>`).join(', '),
+          month,
+        }, systemRows);
+        let messagePayload;
+        if (rendered) {
+          messagePayload = rendered;
+        } else {
+          messagePayload = reviewCard(partner, month, reviewText, cfg.reviewMode, cfg.reviewLink);
+        }
+        let msg;
+        try {
+          msg = await channel.send(messagePayload);
+        } catch (err) {
+          console.error(`[review] Failed to send to partner ${partner.name}:`, err.message);
+          result.failed.push({ partner: partner.name, reason: err.message });
+          continue;
+        }
 
-        total++;
+        if (!msg) {
+          result.failed.push({ partner: partner.name, reason: 'Send returned no message' });
+          continue;
+        }
 
-        // Create ReviewRequest after successful send
+        result.sent++;
+
+        // Create ReviewRequest only after successful send
         await ReviewRequest.findOneAndUpdate(
           { guildId: cfg.guildId, partnerId: partner._id, month },
-          { guildId: cfg.guildId, partnerId: partner._id, month, status: 'pending', channelId: channel.id, messageId: msg?.id, createdAt: new Date() },
+          { guildId: cfg.guildId, partnerId: partner._id, month, status: 'pending', channelId: channel.id, messageId: msg.id, createdAt: new Date() },
           { upsert: true }
         ).catch(() => {});
 
@@ -110,7 +145,7 @@ async function sendMonthlyReviews(client, targetGuildId = null) {
       console.error(`[review cron] Error for guild ${cfg.guildId}:`, err);
     }
   }
-  return total;
+  return result;
 }
 
 async function handleReviewStart(interaction) {
@@ -154,6 +189,7 @@ async function handleReviewSubmit(interaction) {
   const partner   = await Partner.findById(partnerId).catch(() => null);
   if (!partner) return interaction.reply(errorCard('Partner not found.'));
 
+  const cfg = await GuildConfig.findOne({ guildId: interaction.guildId }).catch(() => null);
   const questions = (cfg?.reviewQuestions || []).slice(0, 5);
   const answers   = questions.map((_, i) => interaction.fields.getTextInputValue(`q${i}`));
   const month     = currentMonth();

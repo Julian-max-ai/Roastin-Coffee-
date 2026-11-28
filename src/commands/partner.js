@@ -1,9 +1,10 @@
 'use strict';
-const { SlashCommandBuilder, PermissionFlagsBits, ButtonBuilder, ButtonStyle, ActionRowBuilder } = require('discord.js');
+const { SlashCommandBuilder, PermissionFlagsBits, ButtonBuilder, ButtonStyle, ActionRowBuilder, MessageFlags } = require('discord.js');
 const Partner     = require('../models/Partner');
 const GuildConfig = require('../models/GuildConfig');
 const { successCard, errorCard, partnerCard, partnerListCards, infoCard, logCard, partnerInfoCard, card } = require('../ui');
 const { isRobloxLink, isDiscordInvite, ts } = require('../utils/format');
+const { renderMessage } = require('../utils/texts');
 const { paginate } = require('../utils/pagination');
 const { isStaff } = require('../utils/permissions');
 const { EMOJI, PAGE_SIZE, COLORS } = require('../theme');
@@ -43,7 +44,7 @@ module.exports = {
   },
 
   async execute(interaction) {
-    await interaction.deferReply({ ephemeral: true });
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const { guildId } = interaction;
     const sub = interaction.options.getSubcommand();
 
@@ -110,14 +111,24 @@ module.exports = {
 
       // Welcome card in partner channel
       const { getText } = require('../utils/texts');
-      const welcomeDesc = getText(cfg, 'partner_welcome', { partner: name, rep: reps.map(r => `<@${r}>`).join(', '), reps: reps.map(r => `<@${r}>`).join(', ') });
+      const welcomeVars = { partner: name, rep: reps.map(r => `<@${r}>`).join(', '), reps: reps.map(r => `<@${r}>`).join(', ') };
+      const welcomeSysRows = [
+        { type: 2, style: 5, label: 'Roblox Group', url: roblox },
+        { type: 2, style: 5, label: 'Discord Server', url: disc },
+      ];
+      const welcomeRendered = renderMessage(cfg, 'partner_welcome', welcomeVars, welcomeSysRows);
+      const welcomeDesc = getText(cfg, 'partner_welcome', welcomeVars);
       const { card: cardFn, successCard: sc } = require('../ui');
       const { ButtonBuilder, ButtonStyle, ActionRowBuilder } = require('discord.js');
       const row = new ActionRowBuilder().addComponents(
         new ButtonBuilder().setLabel('Roblox Group').setStyle(ButtonStyle.Link).setURL(roblox),
         new ButtonBuilder().setLabel('Discord Server').setStyle(ButtonStyle.Link).setURL(disc),
       );
-      await channel.send(cardFn({ title: `🤝 Welcome, ${name}!`, description: welcomeDesc + '\n\nMonthly reviews, infraction notices and announcements for your partnership are posted here.', color: require('../theme').COLORS.primary, buttons: [new ButtonBuilder().setLabel('Roblox Group').setStyle(ButtonStyle.Link).setURL(roblox), new ButtonBuilder().setLabel('Discord Server').setStyle(ButtonStyle.Link).setURL(disc)], ephemeral: false })).catch(() => {});
+      if (welcomeRendered) {
+        await channel.send(welcomeRendered).catch(() => {});
+      } else {
+        await channel.send(cardFn({ title: `🤝 Welcome, ${name}!`, description: welcomeDesc + '\n\nMonthly reviews, infraction notices and announcements for your partnership are posted here.', color: require('../theme').COLORS.primary, buttons: [new ButtonBuilder().setLabel('Roblox Group').setStyle(ButtonStyle.Link).setURL(roblox), new ButtonBuilder().setLabel('Discord Server').setStyle(ButtonStyle.Link).setURL(disc)], ephemeral: false })).catch(() => {});
+      }
 
       await updatePartnerList(interaction.client, guildId);
       await sendLog(interaction.client, guildId, `${EMOJI.partner} Partner Added`, `**${name}** added by <@${interaction.user.id}>`);
@@ -138,7 +149,7 @@ module.exports = {
       await interaction.editReply(card({ title: `${EMOJI.error} Confirm Removal`, description: `Are you sure you want to remove **${name}**? This cannot be undone.`, color: COLORS.warning, buttons: [
         new ButtonBuilder().setCustomId(`partner_confirm_remove:${partner._id}`).setLabel('Remove').setStyle(ButtonStyle.Danger),
         new ButtonBuilder().setCustomId('partner_cancel_remove').setLabel('Cancel').setStyle(ButtonStyle.Secondary),
-      ], ephemeral: true }));
+      ], flags: MessageFlags.Ephemeral }));
     }
 
     if (sub === 'edit') {
@@ -260,12 +271,41 @@ async function updatePartnerList(client, guildId) {
     : [infoCard(`${EMOJI.partner} Our Partners`, '*No active partners yet.*', false)];
 
   const oldIds = [...(cfg.partnerListMessageIds || []), cfg.partnerListMessageId].filter(Boolean);
-  for (const id of oldIds) await channel.messages.delete(id).catch(() => {});
+  const existingMessages = [];
+  for (const id of oldIds) {
+    try {
+      const msg = await channel.messages.fetch(id).catch(() => null);
+      if (msg) existingMessages.push(msg);
+    } catch {}
+  }
 
+  // Edit existing messages where possible, send new ones if needed, delete extras
   const newIds = [];
-  for (const p of payloads) {
-    const msg = await channel.send(p).catch(() => null);
-    if (msg) newIds.push(msg.id);
+  for (let i = 0; i < payloads.length; i++) {
+    const existing = existingMessages[i];
+    if (existing) {
+      try {
+        await existing.edit(payloads[i]);
+        newIds.push(existing.id);
+      } catch {
+        const msg = await channel.send(payloads[i]).catch(() => null);
+        if (msg) newIds.push(msg.id);
+      }
+    } else {
+      const msg = await channel.send(payloads[i]).catch(() => null);
+      if (msg) newIds.push(msg.id);
+    }
+  }
+  // Delete any leftover old messages beyond the new count
+  for (let i = payloads.length; i < existingMessages.length; i++) {
+    await existingMessages[i].delete().catch(() => {});
+  }
+  // Also delete any old IDs not in our fetched set (shouldn't happen, but safety)
+  const keptIds = new Set(newIds);
+  for (const id of oldIds) {
+    if (!keptIds.has(id)) {
+      try { await channel.messages.delete(id).catch(() => {}); } catch {}
+    }
   }
   await GuildConfig.findOneAndUpdate({ guildId }, { partnerListMessageIds: newIds, partnerListMessageId: null });
 }

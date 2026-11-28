@@ -1,7 +1,7 @@
-# Roastin Coffee PR Bot — Development Log
+# Roastin Coffee Public Relations Bot — Development Log
 
 ## System Overview
-Discord PR Bot for Roastin Coffee Roblox Café Group.
+Discord Public Relations Bot for Roastin Coffee Roblox Café Group.
 Hosted on Render (Web Service), DB on MongoDB Atlas, Code on GitHub.
 Stack: Node.js (CommonJS), discord.js ^14.14.1 (Components V2), mongoose ^8, node-cron, dotenv.
 
@@ -34,7 +34,7 @@ In dweeb.faizo.net, set button customIds to:
 |-------------|----------|
 | General Question | `ticket_open:general` |
 | Partnership Request | `ticket_open:partnership` |
-| PR Report | `ticket_open:report` |
+| Public Relations Report | `ticket_open:report` |
 
 Ticket button handlers: `ticket_close`, `ticket_claim`, `ticket_release`.
 

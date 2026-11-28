@@ -52,6 +52,7 @@ const GuildConfigSchema = new Schema({
     weeklyEventDigest:        { type: Boolean, default: false },
     unclaimedAlertMinutes:    { type: Number, default: 30 },
     unclaimedAlertRole:       { type: String, default: null },
+    strikeLimit:              { type: Number, default: 3 },
     closeDelaySeconds:        { type: Number, default: 10 },
     ticketRenameOnClaim:      { type: Boolean, default: true },
     transcriptDmToUser:       { type: Boolean, default: true },

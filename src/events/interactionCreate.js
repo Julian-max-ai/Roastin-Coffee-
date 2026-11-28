@@ -16,6 +16,20 @@ module.exports = {
           ? await interaction.followUp(reply)
           : await interaction.reply(reply);
       } catch {}
+      // Post error to log channel for staff visibility
+      try {
+        if (interaction.guildId) {
+          const GuildConfig = require('../models/GuildConfig');
+          const cfg = await GuildConfig.findOne({ guildId: interaction.guildId }).catch(() => null);
+          if (cfg?.logChannel) {
+            const logCh = await client.channels.fetch(cfg.logChannel).catch(() => null);
+            if (logCh) {
+              const { logCard } = require('../ui');
+              await logCh.send(logCard('⚠️ Bot Error', `**Command:** ${interaction.commandName || 'interaction'}\n**User:** <@${interaction.user.id}>\n**Error:** ${err.message || String(err)}\n**Time:** <t:${Math.floor(Date.now() / 1000)}:F>`)).catch(() => {});
+            }
+          }
+        }
+      } catch {}
     }
   },
 };
@@ -88,16 +102,19 @@ async function route(interaction, client) {
 
   // ── Config interactions (selects + buttons) ─────────────────────────────────
   const { handleConfigInteraction } = require('../commands/config');
-  const cfgIds = ['cfg_category', 'cfg_ch_pick', 'cfg_reviewMode', 'cfg_text_pick', 'cfg_auto_pick'];
+  const cfgIds = ['cfg_category', 'cfg_ch_pick', 'cfg_reviewMode', 'cfg_text_pick', 'cfg_auto_pick', 'cfg_texts_category'];
   const cfgChannelIds = id => id?.startsWith('cfg_channel:') || id === 'cfg_ticketCategory';
   const cfgRoleIds    = ['cfg_adminRoles', 'cfg_prStaffRoles', 'cfg_partnerRepRoles'];
-  const cfgButtonIds  = ['cfg_back', 'cfg_setReviewLink', 'cfg_setReviewQuestions'];
+  const cfgButtonIds  = ['cfg_back', 'cfg_setReviewLink', 'cfg_setReviewQuestions', 'cfg_texts_back'];
+  const cfgTextButtonPrefixes = ['cfg_text_edit:', 'cfg_text_dweeb:', 'cfg_text_remove:', 'cfg_text_preview:'];
+  const cfgTextModalPrefixes = ['cfg_text_modal:', 'cfg_text_dweeb_modal:'];
 
   if (
-    (interaction.isStringSelectMenu()  && cfgIds.includes(interaction.customId)) ||
+    (interaction.isStringSelectMenu()  && (cfgIds.includes(interaction.customId) || interaction.customId.startsWith('cfg_text_pick:'))) ||
     (interaction.isChannelSelectMenu() && cfgChannelIds(interaction.customId)) ||
     (interaction.isRoleSelectMenu()    && cfgRoleIds.includes(interaction.customId)) ||
-    (interaction.isButton()            && cfgButtonIds.includes(interaction.customId))
+    (interaction.isButton()            && (cfgButtonIds.includes(interaction.customId) || cfgTextButtonPrefixes.some(p => interaction.customId.startsWith(p)))) ||
+    (interaction.isModalSubmit()       && (cfgTextModalPrefixes.some(p => interaction.customId.startsWith(p)) || interaction.customId.startsWith('cfg_text_modal:')))
   ) {
     return handleConfigInteraction(interaction);
   }
@@ -211,6 +228,6 @@ async function route(interaction, client) {
     }
 
     // Unknown customId
-    return interaction.reply({ content: 'This button is outdated.', ephemeral: true }).catch(() => {});
+    return interaction.reply({ content: 'This button is outdated.', flags: MessageFlags.Ephemeral }).catch(() => {});
   }
 }

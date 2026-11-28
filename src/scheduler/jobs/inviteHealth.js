@@ -3,6 +3,7 @@ const Partner = require('../../models/Partner');
 const GuildConfig = require('../../models/GuildConfig');
 const { card, logCard } = require('../../ui');
 const { EMOJI, COLORS } = require('../../theme');
+const { getText, renderMessage } = require('../../utils/texts');
 const { audit } = require('../../utils/audit');
 
 const SLEEP = 500;
@@ -43,14 +44,22 @@ async function inviteHealthJob(client, setLastRun) {
       }
 
       if (invalid.length > 0 && logChannel) {
-        await logChannel.send(card({
+        const inviteVars = { partner: invalid.map(p=>p.name).join(', '), rep: '' };
+          const rendered = renderMessage(cfg, 'invite_broken', inviteVars, []);
+          let invitePayload;
+          if (rendered) {
+            invitePayload = rendered;
+          } else {
+            invitePayload = card({
           title: `${EMOJI.warning} Invite Health Check`,
-          description: `The following Discord invites appear invalid:\n${invalid.map(p => `• **${p.name}** (<@${p.representativeId}>)`).join('\n')}`,
+          description: getText(cfg, 'invite_broken', { partner: invalid.map(p=>p.name).join(', '), rep: '' }) + `\n\nThe following Discord invites appear invalid:\n${invalid.map(p => `• **${p.name}** (<@${p.representativeId}>)`).join('\n')}`,
           color: COLORS.warning,
           buttons: [],
           ephemeral: false,
-        })).catch(() => {});
-      }
+        });
+          }
+          await logChannel.send(invitePayload).catch(() => {});
+        }
     } catch (err) {
       console.error('[scheduler] inviteHealth guild error:', err.message);
     }

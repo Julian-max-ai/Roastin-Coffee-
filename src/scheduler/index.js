@@ -91,8 +91,8 @@ function startScheduler(client) {
   // Monthly review cron (existing)
   cron.schedule('0 9 1 * *', async () => {
     try {
-      const count = await sendMonthlyReviews(client).catch(err => { console.error('[cron] monthly reviews:', err); return 0; });
-      console.log(`[cron] Monthly reviews sent: ${count}`);
+      const result = await sendMonthlyReviews(client).catch(err => { console.error('[cron] monthly reviews:', err); return { sent: 0, skippedExisting: 0, failed: [] }; });
+      console.log(`[cron] Monthly reviews sent: ${result.sent} (skipped: ${result.skippedExisting}, failed: ${result.failed.length})`);
     } catch {}
   }, { timezone: 'UTC' });
 

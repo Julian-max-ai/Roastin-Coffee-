@@ -1,5 +1,5 @@
 'use strict';
-const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
+const { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
 const GuildConfig = require('../models/GuildConfig');
 const { renderStep, findNextStep } = require('../setup/wizard');
 const { SETUP_STEPS, checkStatus } = require('../setup/steps');
@@ -13,7 +13,7 @@ module.exports = {
     .addSubcommand(s => s.setName('status').setDescription('Show setup progress.')),
 
   async execute(interaction) {
-    await interaction.deferReply({ ephemeral: true });
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const { guildId, guild } = interaction;
     const cfg = await GuildConfig.findOne({ guildId });
     const sub = interaction.options.getSubcommand();
@@ -23,7 +23,7 @@ module.exports = {
         const done = s.id === 'finish' ? true : checkStatus(s.id, cfg, guild);
         return `${done ? '✅' : '⚠️'} **${s.title}**${s.required ? '' : ' (optional)'}`;
       });
-      await interaction.editReply({ content: lines.join('\n'), ephemeral: true });
+      await interaction.editReply({ content: lines.join('\n'), flags: MessageFlags.Ephemeral });
       return;
     }
 

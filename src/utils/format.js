@@ -2,7 +2,10 @@
 
 /** Discord timestamp: style = D (date), R (relative), F (full), etc. */
 function ts(date, style = 'D') {
-  const unix = Math.floor((date instanceof Date ? date : new Date(date)).getTime() / 1000);
+  if (!date) return '—';
+  const d = date instanceof Date ? date : new Date(date);
+  if (isNaN(d.getTime())) return '—';
+  const unix = Math.floor(d.getTime() / 1000);
   return `<t:${unix}:${style}>`;
 }
 

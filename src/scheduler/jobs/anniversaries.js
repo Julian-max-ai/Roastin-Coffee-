@@ -3,6 +3,7 @@ const Partner = require('../../models/Partner');
 const GuildConfig = require('../../models/GuildConfig');
 const { card } = require('../../ui');
 const { EMOJI, COLORS } = require('../../theme');
+const { getText, renderMessage } = require('../../utils/texts');
 
 const SLEEP = 500;
 
@@ -29,13 +30,21 @@ async function anniversariesJob(client, setLastRun) {
           if (added.getMonth() !== month || added.getDate() !== day) continue;
           if (partner.anniversaryNotifiedYear === currentYear) continue;
 
-          await announceChannel.send({ ...card({
+          const anniversaryVars = { partner: partner.name, rep: `<@${partner.representativeId}>` };
+          const rendered = renderMessage(cfg, 'anniversary', anniversaryVars, []);
+          let anniversaryPayload;
+          if (rendered) {
+            anniversaryPayload = rendered;
+          } else {
+            anniversaryPayload = card({
             title: `${EMOJI.anniversary} Partner Anniversary`,
             description: getText(cfg, 'anniversary', { partner: partner.name, rep: `<@${partner.representativeId}>` }) + `\nPing: <@${partner.representativeId}>`,
             color: COLORS.success,
             buttons: [],
             ephemeral: false,
-          }), allowedMentions: { users: [partner.representativeId] } }).catch(() => {});
+          });
+          }
+          await announceChannel.send({ ...anniversaryPayload, allowedMentions: { users: [partner.representativeId] } }).catch(() => {});
 
           await Partner.findByIdAndUpdate(partner._id, { anniversaryNotifiedYear: currentYear });
         } catch (err) {

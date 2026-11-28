@@ -1,7 +1,7 @@
 'use strict';
 const EventRequest = require('../../models/EventRequest');
 const GuildConfig = require('../../models/GuildConfig');
-const { card, logCard } = require('../../ui');
+const { getText } = require('../../utils/texts');
 const { EMOJI, COLORS } = require('../../theme');
 const { audit } = require('../../utils/audit');
 
@@ -34,7 +34,7 @@ async function eventRemindersJob(client, setLastRun) {
           if (announceChannel) {
             await announceChannel.send(card({
               title: `${EMOJI.reminder} Event Reminder`,
-              description: `**${event.title}** starts in ${hours} hour(s).\n${event.description}\n\n-# Hosted by <@${event.submitterId}>`,
+              description: getText(cfg, 'event_reminder', { title: event.title, date: event.date }) + `\n**${event.title}** starts in ${hours} hour(s).\n${event.description}\n\n-# Hosted by <@${event.submitterId}>`,
               color: COLORS.warning,
               buttons: [],
               ephemeral: false,

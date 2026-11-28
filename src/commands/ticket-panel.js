@@ -1,7 +1,7 @@
 'use strict';
 const {
   SlashCommandBuilder, PermissionFlagsBits,
-  ChannelType, PermissionsBitField,
+  ChannelType, PermissionsBitField, MessageFlags,
   ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, ButtonBuilder, ButtonStyle,
 } = require('discord.js');
 const GuildConfig  = require('../models/GuildConfig');
@@ -9,7 +9,7 @@ const TicketType   = require('../models/TicketType');
 const Ticket       = require('../models/Ticket');
 const { ticketWelcomeCard, ticketRatingCard, errorCard, successCard, logCard, infoCard, card, warningCard } = require('../ui');
 const { isStaff } = require('../utils/permissions');
-const { getText } = require('../utils/texts');
+const { getText, renderMessage } = require('../utils/texts');
 const { EMOJI, TICKET_CLOSE_DELAY_MS, PRIORITY_EMOJI, PRIORITY_COLOR, COLORS } = require('../theme');
 const { audit } = require('../utils/audit');
 const { ts } = require('../utils/format');
@@ -18,7 +18,7 @@ const DEFAULT_TYPES = [
   {
     customId: 'general', name: 'General Question', emoji: '💬',
     questions: ['What is your question?', 'Is this related to an existing partnership?', 'How can we best assist you?'],
-    welcomeText: 'Thank you for reaching out! A PR staff member will be with you shortly.',
+    welcomeText: 'Thank you for reaching out! A Public Relations staff member will be with you shortly.',
   },
   {
     customId: 'partnership', name: 'Partnership Request', emoji: '🤝',
@@ -33,14 +33,14 @@ const DEFAULT_TYPES = [
     welcomeText: 'Thank you for your partnership interest! Please answer the questions below.',
   },
   {
-    customId: 'report', name: 'PR Report', emoji: '📋',
+    customId: 'report', name: 'Public Relations Report', emoji: '📋',
     questions: [
       'Who or what are you reporting?',
       'What happened? Please describe in detail.',
       'When did this occur?',
       'Do you have any evidence (screenshots, links)?',
     ],
-    welcomeText: 'Thank you for your report. This ticket is confidential. A senior PR staff member will review it shortly.',
+    welcomeText: 'Thank you for your report. This ticket is confidential. A senior Public Relations staff member will review it shortly.',
   },
 ];
 
@@ -54,7 +54,7 @@ module.exports = {
         .addChoices(
           { name: '💬 General Question', value: 'general' },
           { name: '🤝 Partnership Request', value: 'partnership' },
-          { name: '📋 PR Report', value: 'report' },
+          { name: '📋 Public Relations Report', value: 'report' },
         )))
     .addSubcommand(s => s.setName('add').setDescription('Add a user to this ticket (staff only).')
       .addUserOption(o => o.setName('user').setDescription('User to add').setRequired(true)))
@@ -120,7 +120,7 @@ module.exports = {
     }
 
     // ── Ticket-channel-only subcommands (staff only) ──────────────────────
-    await interaction.deferReply({ ephemeral: true });
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const cfg = await GuildConfig.findOne({ guildId });
     if (!isStaff(interaction.member, cfg)) {
       return interaction.editReply(errorCard('Only staff can use ticket channel commands.'));
@@ -175,7 +175,16 @@ module.exports = {
         try {
           const welcomeMsg = await interaction.channel.messages.fetch(ticket.welcomeMessageId).catch(() => null);
           if (welcomeMsg) {
-            await welcomeMsg.edit(ticketWelcomeCard(type, { id: ticket.userId, username: interaction.client.users.cache.get(ticket.userId)?.username || 'user' }, ticket.claimedBy, level, ticket.ticketNumber)).catch(() => {});
+            const priorityVars = {
+              user: `<@${ticket.userId}>`,
+              staff: ticket.claimedBy ? `<@${ticket.claimedBy}>` : '',
+              ticket: ticket.ticketNumber,
+              type: type.name,
+            };
+            const prioritySysRows = buildTicketSystemRows(type, ticket, ticket.claimedBy, level, ticket.ticketNumber);
+            const priorityRendered = renderMessage(cfg, 'ticket_welcome_general', priorityVars, prioritySysRows);
+            const priorityPayload = priorityRendered || ticketWelcomeCard(type, { id: ticket.userId, username: interaction.client.users.cache.get(ticket.userId)?.username || 'user' }, ticket.claimedBy, level, ticket.ticketNumber);
+            await welcomeMsg.edit(priorityPayload).catch(() => {});
           }
         } catch {}
       }
@@ -232,8 +241,20 @@ async function handleTicketEditModal(interaction) {
   return interaction.reply(successCard('Ticket type updated successfully.'));
 }
 
+function buildTicketSystemRows(type, ticket, claimedBy, priority, ticketNumber) {
+  const { ticketWelcomeCard } = require('../ui');
+  const claimBtn = claimedBy
+    ? new ButtonBuilder().setCustomId('ticket_release').setLabel('Release').setStyle(ButtonStyle.Secondary).setEmoji('🔓')
+    : new ButtonBuilder().setCustomId('ticket_claim').setLabel('Claim').setStyle(ButtonStyle.Secondary).setEmoji('🙋');
+  return [
+    { type: 2, style: 4, custom_id: 'ticket_close', label: 'Close Ticket', emoji: '🔒' },
+    { type: 2, style: 2, custom_id: claimBtn.data.custom_id, label: claimBtn.data.label, emoji: claimBtn.data.emoji },
+    { type: 2, style: 2, custom_id: 'ticket_close_request', label: 'Request Close', emoji: '🔒' },
+  ];
+}
+
 async function handleTicketOpen(interaction) {
-  await interaction.deferReply({ ephemeral: true });
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const typeId = interaction.customId.replace('ticket_open:', '');
   const { guild, user } = interaction;
 
@@ -247,6 +268,17 @@ async function handleTicketOpen(interaction) {
   if (blEntry) return interaction.editReply(errorCard(`You are blacklisted from opening tickets. Reason: ${blEntry.reason}`));
   const maxOpen = cfg?.automation?.maxOpenTicketsPerUser ?? 3;
 
+  // A4: Repair orphaned open records whose channel no longer exists (BEFORE limit check)
+  const orphaned = await Ticket.find({ guildId: guild.id, userId: user.id, status: 'open' });
+  for (const o of orphaned) {
+    try {
+      const chExists = await guild.channels.fetch(o.channelId).then(() => true).catch(() => false);
+      if (!chExists) {
+        await Ticket.findByIdAndUpdate(o._id, { status: 'closed', closedBy: null });
+      }
+    } catch {}
+  }
+
   // A9: Per-type limit + total limit
   const openCount = await Ticket.countDocuments({ guildId: guild.id, userId: user.id, status: 'open' });
   if (openCount >= maxOpen) {
@@ -257,16 +289,6 @@ async function handleTicketOpen(interaction) {
   if (sameTypeCount >= 1) {
     const existing = await Ticket.findOne({ guildId: guild.id, userId: user.id, typeId, status: 'open' });
     return interaction.editReply(errorCard(`You already have an open ${type.name} ticket: <#${existing.channelId}>`));
-  }
-
-  // A4: Repair orphaned open records whose channel no longer exists
-  const orphaned = await Ticket.find({ guildId: guild.id, userId: user.id, status: 'open' });
-  for (const o of orphaned) {
-    try {
-      await guild.channels.fetch(o.channelId).catch(async () => {
-        await Ticket.findByIdAndUpdate(o._id, { status: 'closed', closedBy: null });
-      });
-    } catch {}
   }
 
   const staffRoles = [...new Set([...(type.staffRoles || []), ...(cfg?.prStaffRoles || [])])];
@@ -310,7 +332,16 @@ async function handleTicketOpen(interaction) {
   const pingText = [`<@${user.id}>`, ...staffRoles.map(r => `<@&${r}>`)].join(' ');
   try {
     await ticketChannel.send({ content: pingText, allowedMentions: { users: [user.id], roles: staffRoles } });
-    const welcomeMsg = await ticketChannel.send(ticketWelcomeCard(type, user, null, 'normal', ticketNumber));
+    const welcomeVars = {
+      user: `<@${user.id}>`,
+      staff: staffRoles.map(r => `<@&${r}>`).join(', '),
+      ticket: ticketNumber,
+      type: type.name,
+    };
+    const welcomeSysRows = buildTicketSystemRows(type, null, null, 'normal', ticketNumber);
+    const welcomeRendered = renderMessage(cfg, 'ticket_welcome_general', welcomeVars, welcomeSysRows);
+    const welcomePayload = welcomeRendered || ticketWelcomeCard(type, user, null, 'normal', ticketNumber);
+    const welcomeMsg = await ticketChannel.send(welcomePayload);
 
     const ticketDoc = await Ticket.create({
       guildId: guild.id,
@@ -333,7 +364,7 @@ async function handleTicketOpen(interaction) {
 }
 
 async function handleTicketCloseRequest(interaction) {
-  await interaction.deferReply({ ephemeral: true });
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const { guild, channel, member } = interaction;
   const cfg = await GuildConfig.findOne({ guildId: guild.id });
 
@@ -361,17 +392,34 @@ async function handleTicketCloseRequest(interaction) {
     closeRequestReason: reason,
   }, { new: true });
 
-  // Send close request card in channel
-  const cardPayload = card({
-    title: '🔒 Close Request',
-    description: getText(cfg, 'ticket_close_request', { staff: `<@${interaction.user.id}>`, user: `<@${ticket.userId}>`, ticket: ticket._id, reason: reason || '' }) + `\n\n**Requested by:** <@${interaction.user.id}>${reason ? `\n**Reason:** ${reason}` : ''}\n\nWill be auto-closed <t:${Math.floor(closeAt.getTime() / 1000)}:R> if no response.`,
-    color: COLORS.warning,
-    buttons: [
-      new ButtonBuilder().setCustomId(`ticket_agree_close:${ticket._id}`).setLabel('Close').setStyle(ButtonStyle.Danger),
-      new ButtonBuilder().setCustomId(`ticket_keep_open:${ticket._id}`).setLabel('Keep Open').setStyle(ButtonStyle.Secondary),
-    ],
-    ephemeral: false,
-  });
+  // Send close request card in channel — use dweeb design if set
+  const closeReqVars = {
+    staff: `<@${interaction.user.id}>`,
+    user: `<@${ticket.userId}>`,
+    ticket: ticket._id,
+    reason: reason || '',
+  };
+  const closeReqSysRows = [
+    { type: 2, style: 4, custom_id: `ticket_agree_close:${ticket._id}`, label: 'Close' },
+    { type: 2, style: 2, custom_id: `ticket_keep_open:${ticket._id}`, label: 'Keep Open' },
+  ];
+  const renderedCloseReq = renderMessage(cfg, 'ticket_close_request', closeReqVars, closeReqSysRows);
+  let cardPayload;
+  if (renderedCloseReq) {
+    cardPayload = renderedCloseReq;
+    // Add close-at line
+  } else {
+    cardPayload = card({
+      title: '🔒 Close Request',
+      description: getText(cfg, 'ticket_close_request', closeReqVars) + `\n\n**Requested by:** <@${interaction.user.id}>${reason ? `\n**Reason:** ${reason}` : ''}\n\nWill be auto-closed <t:${Math.floor(closeAt.getTime() / 1000)}:R> if no response.`,
+      color: COLORS.warning,
+      buttons: [
+        new ButtonBuilder().setCustomId(`ticket_agree_close:${ticket._id}`).setLabel('Close').setStyle(ButtonStyle.Danger),
+        new ButtonBuilder().setCustomId(`ticket_keep_open:${ticket._id}`).setLabel('Keep Open').setStyle(ButtonStyle.Secondary),
+      ],
+      ephemeral: false,
+    });
+  }
 
   const msg = await channel.send(cardPayload, { allowedMentions: { users: [ticket.userId] } }).catch(() => null);
   if (msg) await Ticket.findByIdAndUpdate(ticket._id, { closeRequestMessageId: msg.id });
@@ -393,7 +441,7 @@ async function handleTicketClose(interaction) {
   // Allow ticket creator or staff to close
   const isCreator = ticket?.userId === interaction.user.id;
   if (!isStaff(member, cfg) && !isCreator) {
-    return interaction.reply({ ...errorCard('Only the ticket creator or staff can close this ticket.'), ephemeral: true });
+    return interaction.reply(errorCard('Only the ticket creator or staff can close this ticket.'));
   }
 
   // Staff close → modal with reason/category/duration
@@ -411,7 +459,7 @@ async function handleTicketClose(interaction) {
   }
 
   // A2: Confirmation card first (for non-staff)
-  await interaction.deferReply({ ephemeral: true });
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   return interaction.editReply(card({
     title: `${EMOJI.close} Confirm Ticket Close`,
     description: `Are you sure you want to close this ticket? The channel will be deleted shortly and a transcript will be sent to the log channel and ticket creator.`,
@@ -435,7 +483,7 @@ async function handleTicketStaffClose(interaction) {
   const ticket = await Ticket.findOne({ guildId: guild.id, channelId, status: 'open' });
   if (!ticket) return interaction.reply(errorCard('Ticket not found or already closed.'));
 
-  await interaction.deferReply({ ephemeral: true });
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const result = await require('../services/ticketService').closeTicket(interaction.client, ticket._id.toString(), {
     closedBy: interaction.user.id,
     reason,
@@ -482,7 +530,7 @@ async function handleTicketKeepOpen(interaction) {
   if (!ticket) return interaction.update(errorCard('Ticket not found.'));
   const cfg = await GuildConfig.findOne({ guildId: ticket.guildId });
   if (interaction.user.id !== ticket.userId && !isStaff(interaction.member, cfg)) {
-    return interaction.reply({ ...errorCard('Only the ticket creator or staff can keep this ticket open.'), ephemeral: true });
+    return interaction.reply(errorCard('Only the ticket creator or staff can keep this ticket open.'));
   }
   await Ticket.findByIdAndUpdate(ticketId, {
     closeRequestedAt: null,
@@ -500,7 +548,7 @@ async function handleTicketAgreeClose(interaction) {
   if (!ticket) return interaction.update(errorCard('Ticket not found.'));
   const cfg = await GuildConfig.findOne({ guildId: ticket.guildId });
   if (interaction.user.id !== ticket.userId && !isStaff(interaction.member, cfg)) {
-    return interaction.reply({ ...errorCard('Only the ticket creator or staff can agree to close.'), ephemeral: true });
+    return interaction.reply(errorCard('Only the ticket creator or staff can agree to close.'));
   }
 
   await interaction.deferUpdate();
@@ -542,13 +590,22 @@ async function handleTicketClaim(interaction) {
   if (!type) return interaction.followUp(errorCard('Ticket type not found.'));
 
   // A1: Update welcome card + send feedback to channel
-  await interaction.editReply(ticketWelcomeCard(type, { id: ticket.userId }, interaction.user.id, ticket.priority, ticket.ticketNumber));
+  const claimVars = {
+    user: `<@${ticket.userId}>`,
+    staff: `<@${interaction.user.id}>`,
+    ticket: ticket.ticketNumber,
+    type: type.name,
+  };
+  const claimSysRows = buildTicketSystemRows(type, ticket, interaction.user.id, ticket.priority, ticket.ticketNumber);
+  const claimRendered = renderMessage(cfg, 'ticket_welcome_general', claimVars, claimSysRows);
+  const claimPayload = claimRendered || ticketWelcomeCard(type, { id: ticket.userId }, interaction.user.id, ticket.priority, ticket.ticketNumber);
+  await interaction.editReply(claimPayload);
 
   if (ticket.welcomeMessageId) {
     try {
       const welcomeMsg = await channel.messages.fetch(ticket.welcomeMessageId).catch(() => null);
       if (welcomeMsg) {
-        await welcomeMsg.edit(ticketWelcomeCard(type, { id: ticket.userId }, interaction.user.id, ticket.priority, ticket.ticketNumber)).catch(() => {});
+        await welcomeMsg.edit(claimPayload).catch(() => {});
       }
     } catch {}
   }
@@ -595,13 +652,22 @@ async function handleTicketRelease(interaction) {
   const type = await TicketType.findOne({ guildId: guild.id, customId: ticket.typeId });
   if (!type) return interaction.followUp(errorCard('Ticket type not found.'));
 
-  await interaction.editReply(ticketWelcomeCard(type, { id: ticket.userId }, null, ticket.priority, ticket.ticketNumber));
+  const releaseVars = {
+    user: `<@${ticket.userId}>`,
+    staff: '',
+    ticket: ticket.ticketNumber,
+    type: type.name,
+  };
+  const releaseSysRows = buildTicketSystemRows(type, ticket, null, ticket.priority, ticket.ticketNumber);
+  const releaseRendered = renderMessage(cfg, 'ticket_welcome_general', releaseVars, releaseSysRows);
+  const releasePayload = releaseRendered || ticketWelcomeCard(type, { id: ticket.userId }, null, ticket.priority, ticket.ticketNumber);
+  await interaction.editReply(releasePayload);
 
   if (ticket.welcomeMessageId) {
     try {
       const welcomeMsg = await channel.messages.fetch(ticket.welcomeMessageId).catch(() => null);
       if (welcomeMsg) {
-        await welcomeMsg.edit(ticketWelcomeCard(type, { id: ticket.userId }, null, ticket.priority, ticket.ticketNumber)).catch(() => {});
+        await welcomeMsg.edit(releasePayload).catch(() => {});
       }
     } catch {}
   }

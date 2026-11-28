@@ -95,12 +95,34 @@ function renderMessage(cfg, key, vars = {}, systemRows = []) {
       if (Array.isArray(cleaned.components)) cleaned.components.push(row);
       else cleaned.components = [row];
     }
-    cleaned.flags = 32768; // IsComponentsV2
-    return cleaned;
+    // Validation: ≤ 40 components (nested count), ≤ 4000 characters
+    const componentCount = countComponents(cleaned.components);
+    if (componentCount > 40) {
+      console.error(`[renderMessage] design for ${key} has ${componentCount} components (max 40)`);
+      return null;
+    }
+    const charCount = JSON.stringify(cleaned).length;
+    if (charCount > 4000) {
+      console.error(`[renderMessage] design for ${key} is ${charCount} chars (max 4000)`);
+      return null;
+    }
+    return { components: [cleaned], flags: 32768 }; // IsComponentsV2
   } catch (err) {
     console.error('[renderMessage] invalid design for', key, err.message);
     return null;
   }
+}
+
+function countComponents(components) {
+  if (!Array.isArray(components)) return 0;
+  let count = 0;
+  for (const c of components) {
+    if (!c) continue;
+    count++;
+    if (Array.isArray(c.components)) count += countComponents(c.components);
+    if (Array.isArray(c.items)) count += countComponents(c.items);
+  }
+  return count;
 }
 
 module.exports = { TEXT_DEFAULTS, getText, getAllKeys, getKeysByCategory, renderMessage };

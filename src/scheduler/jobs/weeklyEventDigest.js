@@ -28,9 +28,10 @@ async function weeklyEventDigestJob(client, setLastRun) {
       const announceChannel = cfg.announcementChannel ? await client.channels.fetch(cfg.announcementChannel).catch(() => null) : null;
       if (!announceChannel) continue;
 
+      const { ts } = require('../../utils/format');
       let desc = '';
       for (const e of events) {
-        desc += `• **${e.title}** — ${e.startsAt.toISOString()} UTC\n`;
+        desc += `• **${e.title}** — ${ts(e.startsAt, 'F')} (${ts(e.startsAt, 'R')})\n`;
       }
 
       await announceChannel.send(card({

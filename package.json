@@ -1,7 +1,7 @@
 {
   "name": "roastin-coffee-pr-bot",
   "version": "1.0.0",
-  "description": "Discord PR Bot for Roastin Coffee",
+  "description": "Discord Public Relations Bot for Roastin Coffee",
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",

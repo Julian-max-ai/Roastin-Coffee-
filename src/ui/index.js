@@ -129,22 +129,25 @@ function partnerInfoCard(partner, infractions, lastReview, ticketCount, activeSt
 }
 
 function partnerListCards(partners, headerText) {
+  const { isUrl } = require('./format');
   const messages = [];
   let parts = [new TextDisplayBuilder().setContent(headerText), sep()];
   let count = 2;
 
   for (const p of partners) {
     const statusEmoji = EMOJI[p.status] || EMOJI.active;
+    const reps = (p.representativeIds?.length ? p.representativeIds : [p.representativeId]).filter(Boolean);
+    const repsMention = reps.map(r => `<@${r}>`).join(', ');
     const textBlock = new TextDisplayBuilder().setContent(
-      `**${p.name}** ${statusEmoji}\n${EMOJI.user} <@${p.representativeId}>`
+      `**${p.name}** ${statusEmoji}\n${EMOJI.user} ${repsMention}`
     );
-    const rowBlock = new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setLabel('Roblox').setURL(p.robloxLink).setStyle(ButtonStyle.Link),
-      new ButtonBuilder().setLabel('Discord').setURL(p.discordInvite).setStyle(ButtonStyle.Link),
-    );
+    const rowBlock = new ActionRowBuilder();
+    if (isUrl(p.robloxLink)) rowBlock.addComponents(new ButtonBuilder().setLabel('Roblox').setURL(p.robloxLink).setStyle(ButtonStyle.Link));
+    if (isUrl(p.discordInvite)) rowBlock.addComponents(new ButtonBuilder().setLabel('Discord').setURL(p.discordInvite).setStyle(ButtonStyle.Link));
+    if (rowBlock.components.length === 0) continue; // skip partners with no valid links
     const sepBlock = sep(false);
 
-    // Each partner = 5 components (TextDisplay + ActionRow + 2 Buttons + Separator)
+    // Each partner = 5 components (TextDisplay + ActionRow + up to 2 Buttons + Separator)
     if (count + 5 + 2 > 40) {
       parts.push(sep(), new TextDisplayBuilder().setContent(`-# ${EMOJI.coffee} ${BRAND.name} · ${BRAND.sub}`));
       messages.push(buildContainer(parts));
@@ -160,6 +163,28 @@ function partnerListCards(partners, headerText) {
 }
 
 // ─── infraction cards ────────────────────────────────────────────────────────
+
+function renderInfractionCard(infraction, partner, issuedBy, activeStrikes, strikeLimit, dmFailed = false, forRepresentative = false, cfg = null) {
+  const { renderMessage } = require('./texts');
+  const { EMOJI, COLORS } = require('./theme');
+  const { INFRACTION_COLORS } = require('./theme');
+
+  if (infraction.type === 'warning' || infraction.type === 'strike') {
+    const key = infraction.type === 'warning' ? 'infraction_warning' : 'infraction_strike';
+    const vars = {
+      partner: partner.name,
+      rep: partner.representativeId ? `<@${partner.representativeId}>` : '',
+      reason: infraction.reason,
+    };
+    const systemRows = forRepresentative
+      ? [{ type: 2, style: 2, custom_id: `infraction_appeal:${infraction._id}`, label: 'Appeal', emoji: EMOJI.appeal }]
+      : [];
+    const rendered = renderMessage(cfg, key, vars, systemRows);
+    if (rendered) return rendered;
+  }
+
+  return infractionCard(infraction, partner, issuedBy, activeStrikes, strikeLimit, dmFailed, forRepresentative, cfg);
+}
 
 function infractionCard(infraction, partner, issuedBy, activeStrikes, strikeLimit, dmFailed = false, forRepresentative = false, cfg = null) {
   const { INFRACTION_COLORS } = require('../theme');
@@ -180,6 +205,10 @@ function infractionCard(infraction, partner, issuedBy, activeStrikes, strikeLimi
       const { getText } = require('../utils/texts');
       desc += `\n\n> ${EMOJI.warning} **${getText(cfg, 'infraction_strike', { partner: partner.name, rep: '', reason: infraction.reason })}**`;
     }
+  }
+  if (infraction.type === 'warning') {
+    const { getText } = require('../utils/texts');
+    desc += `\n\n> ${EMOJI.warning} **${getText(cfg, 'infraction_warning', { partner: partner.name, rep: '', reason: infraction.reason })}**`;
   }
   if (infraction.expiresAt) {
     desc += `\n-# Expires ${ts(infraction.expiresAt, 'D')}`;
@@ -374,6 +403,22 @@ function eventAnnouncementCardWithCount(req, count) {
   return card({ title: `${EMOJI.event} ${req.type} — ${req.title}`, description: desc, color: COLORS.success, buttons, ephemeral: false });
 }
 
+function renderEventCard(req, status, decidedBy, reason = null, cfg = null) {
+  const { renderMessage } = require('./texts');
+  const { EMOJI, COLORS } = require('./theme');
+
+  const key = status === 'approved' ? 'event_approved' : 'event_denied';
+  const vars = {
+    user: `<@${req.submitterId}>`,
+    title: req.title,
+    reason: reason || '',
+  };
+  const rendered = renderMessage(cfg, key, vars);
+  if (rendered) return rendered;
+
+  return eventDecisionCard(req, status, decidedBy, reason);
+}
+
 function eventDecisionCard(req, status, decidedBy, reason = null) {
   const statusLabel = status === 'approved' ? 'Approved' : 'Denied';
   const statusColor = status === 'approved' ? COLORS.success : COLORS.error;
@@ -404,7 +449,7 @@ function configPanel(cfg, rows = []) {
     { name: '📝 Log Channel',          value: `${set(cfg?.logChannel)} ${ch(cfg?.logChannel)}` },
     { name: '📃 Partner List Channel', value: `${set(cfg?.partnerListChannel)} ${ch(cfg?.partnerListChannel)}` },
     { name: '🎫 Ticket Category',      value: `${set(cfg?.ticketCategory)} ${ch(cfg?.ticketCategory)}` },
-    { name: '👔 PR Staff Roles',       value: `${set(cfg?.prStaffRoles?.length)} ${ro(cfg?.prStaffRoles)}` },
+    { name: '👔 Public Relations Staff Roles',       value: `${set(cfg?.prStaffRoles?.length)} ${ro(cfg?.prStaffRoles)}` },
     { name: '🤝 Partner Rep Roles',    value: `${set(cfg?.partnerRepRoles?.length)} ${ro(cfg?.partnerRepRoles)}` },
     { name: '📋 Review Mode',          value: `${set(cfg?.reviewMode)} ${cfg?.reviewMode === 'dm' ? '💬 In-Discord Form' : '🔗 External Link'}` },
     { name: '🔗 Review Link',          value: `${set(cfg?.reviewLink)} ${cfg?.reviewLink ?? '*Not set*'}` },
@@ -457,7 +502,6 @@ function logCard(title, description, color = COLORS.dark) {
 }
 
 // ─── stats card ──────────────────────────────────────────────────────────────
-
 function statsCard(data) {
   const desc =
     `**Partners:** ${data.totalPartners} (${data.activePartners} active, ${data.probationPartners} probation)\n` +
@@ -502,10 +546,10 @@ module.exports = {
   payload, card, buildContainer, buildProgressBar,
   successCard, errorCard, warningCard, infoCard,
   partnerCard, partnerInfoCard, partnerListCards,
-  infractionCard, infractionListCard, infractionEscalationCard, infractionAppealCard,
+  infractionCard, renderInfractionCard, infractionListCard, infractionEscalationCard, infractionAppealCard,
   ticketWelcomeCard, ticketRatingCard,
   reviewCard, reviewResultCard, reviewStatusCard,
-  eventRequestCard, eventAnnouncementCard, eventAnnouncementCardWithCount, eventDecisionCard,
+  eventRequestCard, eventAnnouncementCard, eventAnnouncementCardWithCount, eventDecisionCard, renderEventCard,
   configPanel, automationPanel, logCard,
   statsCard, doctorCard, auditCard, footer,
 };

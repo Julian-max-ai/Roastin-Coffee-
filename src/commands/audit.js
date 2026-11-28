@@ -1,5 +1,5 @@
 'use strict';
-const { SlashCommandBuilder, PermissionFlagsBits, ButtonBuilder, ButtonStyle, ActionRowBuilder } = require('discord.js');
+const { SlashCommandBuilder, PermissionFlagsBits, ButtonBuilder, ButtonStyle, ActionRowBuilder, MessageFlags } = require('discord.js');
 const AuditEntry = require('../models/AuditEntry');
 const { auditCard, errorCard } = require('../ui');
 const { ts } = require('../utils/format');
@@ -13,7 +13,7 @@ module.exports = {
     .addStringOption(o => o.setName('action').setDescription('Filter by action name').setRequired(false)),
 
   async execute(interaction) {
-    await interaction.deferReply({ ephemeral: true });
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const { guildId } = interaction;
     const actionFilter = interaction.options.getString('action');
 

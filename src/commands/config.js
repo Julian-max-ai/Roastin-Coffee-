@@ -1,6 +1,6 @@
 'use strict';
 const {
-  SlashCommandBuilder, PermissionFlagsBits,
+  SlashCommandBuilder, PermissionFlagsBits, MessageFlags,
   ActionRowBuilder, StringSelectMenuBuilder,
   ChannelSelectMenuBuilder, RoleSelectMenuBuilder,
   ButtonBuilder, ButtonStyle, ChannelType,
@@ -8,6 +8,8 @@ const {
 } = require('discord.js');
 const GuildConfig = require('../models/GuildConfig');
 const { configPanel, automationPanel, successCard, errorCard } = require('../ui');
+const { TEXT_DEFAULTS, getKeysByCategory, getText } = require('../utils/texts');
+const { audit } = require('../utils/audit');
 
 function mainMenu() {
   return new ActionRowBuilder().addComponents(
@@ -32,7 +34,7 @@ module.exports = {
     .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
 
   async execute(interaction) {
-    await interaction.deferReply({ ephemeral: true });
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const cfg = await GuildConfig.findOne({ guildId: interaction.guildId });
     await interaction.editReply(configPanel(cfg, [mainMenu()]));
   },
@@ -51,7 +53,7 @@ async function handleConfigInteraction(interaction) {
     (interaction.isButton() && interaction.customId === 'cfg_setReviewQuestions');
 
   if (isModal) {
-    await interaction.deferReply({ ephemeral: true });
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   } else if (!opensModal) {
     if (interaction.isButton() || interaction.isAnySelectMenu()) {
       await interaction.deferUpdate();
@@ -110,12 +112,15 @@ async function handleConfigInteraction(interaction) {
     }
 
     if (cat === 'texts') {
+      const cfg = await GuildConfig.findOne({ guildId });
       return interaction.editReply(configPanel(await GuildConfig.findOne({ guildId }), [
         new ActionRowBuilder().addComponents(
-          new StringSelectMenuBuilder().setCustomId('cfg_text_pick').setPlaceholder('Which text to edit?').addOptions([
-            { label: '📃 Partner List Text', value: 'partnerListText', description: 'Use {partners} as placeholder' },
-            { label: '🎫 Ticket Panel Text', value: 'ticketPanelText' },
-            { label: '📋 Review Message Text', value: 'reviewText' },
+          new StringSelectMenuBuilder().setCustomId('cfg_texts_category').setPlaceholder('Select a category...').addOptions([
+            { label: '🎫 Tickets', value: 'tickets', description: 'Ticket welcome, claim, close, rating, inactivity, auto-close' },
+            { label: '🤝 Partners', value: 'partners', description: 'Partner welcome, list header, anniversary, broken invite' },
+            { label: '📋 Reviews', value: 'reviews', description: 'Review intro, reminder, overdue' },
+            { label: '⚠️ Infractions', value: 'infractions', description: 'Warning, strike, appeal received/accepted/rejected' },
+            { label: '📣 Events', value: 'events', description: 'Event approved, denied, reminder' },
           ])
         ),
         new ActionRowBuilder().addComponents(
@@ -170,6 +175,119 @@ async function handleConfigInteraction(interaction) {
         ),
       ]));
     }
+  }
+
+  if (interaction.isStringSelectMenu() && interaction.customId === 'cfg_texts_category') {
+    const category = interaction.values[0];
+    const keys = getKeysByCategory(category);
+    const cfg = await GuildConfig.findOne({ guildId });
+    const options = keys.map(key => {
+      const entry = TEXT_DEFAULTS[key];
+      const hasDesign = !!cfg?.designs?.[key];
+      return {
+        label: (entry?.label || key).slice(0, 100),
+        value: key,
+        description: `${hasDesign ? 'Mode: dweeb design' : 'Mode: text'} · ${(entry?.placeholders?.join(', ') || '')}`.slice(0, 100),
+      };
+    });
+    return interaction.editReply(configPanel(cfg, [
+      new ActionRowBuilder().addComponents(
+        new StringSelectMenuBuilder().setCustomId(`cfg_text_pick:${category}`).setPlaceholder('Select a text to edit...').addOptions(options.slice(0, 25))
+      ),
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId('cfg_texts_back').setLabel('← Back').setStyle(ButtonStyle.Secondary)
+      ),
+    ]));
+  }
+
+  if (interaction.isStringSelectMenu() && interaction.customId.startsWith('cfg_text_pick:')) {
+    const key = interaction.values[0];
+    const cfg = await GuildConfig.findOne({ guildId });
+    const entry = TEXT_DEFAULTS[key];
+    const hasDesign = !!cfg?.designs?.[key];
+    const currentValue = cfg?.texts?.[key] ?? entry?.default ?? '';
+    const designInfo = hasDesign ? `\n**Design:** dweeb design (set ${new Date(cfg.designs[key].updatedAt).toLocaleDateString()} by <@${cfg.designs[key].updatedBy}>)` : '';
+    const rows = [
+      new ButtonBuilder().setCustomId(`cfg_text_edit:${key}`).setLabel('✏️ Edit Text').setStyle(ButtonStyle.Secondary),
+    ];
+    if (entry?.designable) {
+      if (hasDesign) {
+        rows.push(new ButtonBuilder().setCustomId(`cfg_text_dweeb:${key}`).setLabel('🎨 Change Dweeb Design').setStyle(ButtonStyle.Secondary));
+        rows.push(new ButtonBuilder().setCustomId(`cfg_text_remove:${key}`).setLabel('🗑️ Remove Design').setStyle(ButtonStyle.Danger));
+        rows.push(new ButtonBuilder().setCustomId(`cfg_text_preview:${key}`).setLabel('👁️ Preview Design').setStyle(ButtonStyle.Primary));
+      } else {
+        rows.push(new ButtonBuilder().setCustomId(`cfg_text_dweeb:${key}`).setLabel('🎨 Use Dweeb Design').setStyle(ButtonStyle.Primary));
+      }
+    }
+    rows.push(new ButtonBuilder().setCustomId('cfg_texts_back').setLabel('← Back to Categories').setStyle(ButtonStyle.Secondary));
+
+    return interaction.editReply(configPanel(cfg, [
+      new ActionRowBuilder().addComponents(rows.slice(0, 5)),
+      rows.length > 5 ? new ActionRowBuilder().addComponents(rows.slice(5)) : null,
+    ].filter(Boolean)));
+  }
+
+  if (interaction.isButton() && interaction.customId.startsWith('cfg_text_edit:')) {
+    const key = interaction.customId.replace('cfg_text_edit:', '');
+    const entry = TEXT_DEFAULTS[key];
+    const cfg = await GuildConfig.findOne({ guildId });
+    const modal = new ModalBuilder().setCustomId(`cfg_text_modal:${key}`).setTitle(`Edit ${entry?.label || key}`.slice(0, 45));
+    modal.addComponents(new ActionRowBuilder().addComponents(
+      new TextInputBuilder().setCustomId('text_value').setLabel(entry?.label || key).setStyle(TextInputStyle.Paragraph).setValue(cfg?.texts?.[key] ?? entry?.default ?? '').setPlaceholder(entry?.placeholders?.join(', ') || '').setRequired(true)
+    ));
+    return interaction.showModal(modal);
+  }
+
+  if (interaction.isButton() && interaction.customId.startsWith('cfg_text_dweeb:')) {
+    const key = interaction.customId.replace('cfg_text_dweeb:', '');
+    const entry = TEXT_DEFAULTS[key];
+    const modal = new ModalBuilder().setCustomId(`cfg_text_dweeb_modal:${key}`).setTitle(`Dweeb Design: ${entry?.label || key}`.slice(0, 45));
+    modal.addComponents(new ActionRowBuilder().addComponents(
+      new TextInputBuilder().setCustomId('json_payload').setLabel('Paste dweeb JSON (from dweeb.faizo.net → Export → JSON)').setStyle(TextInputStyle.Paragraph).setPlaceholder('{"components": [...], "flags": 32768}').setRequired(true)
+    ));
+    return interaction.showModal(modal);
+  }
+
+  if (interaction.isButton() && interaction.customId.startsWith('cfg_text_remove:')) {
+    const key = interaction.customId.replace('cfg_text_remove:', '');
+    await GuildConfig.findOneAndUpdate({ guildId }, { $unset: { [`designs.${key}`]: '' } }, { upsert: true });
+    await audit(guildId, interaction.user.id, 'design_removed', 'text', key);
+    const cfg = await GuildConfig.findOne({ guildId });
+    return interaction.editReply(successCard(`Design removed for **${TEXT_DEFAULTS[key]?.label || key}**. Back to text mode.`));
+  }
+
+  if (interaction.isButton() && interaction.customId.startsWith('cfg_text_preview:')) {
+    const key = interaction.customId.replace('cfg_text_preview:', '');
+    const cfg = await GuildConfig.findOne({ guildId });
+    const { renderMessage } = require('../utils/texts');
+    const previewVars = {
+      user: '<@123456789>', staff: '<@987654321>', ticket: '1234', type: 'General',
+      partner: 'Test Partner', rep: '<@123456789>', reps: '<@123456789>', month: 'November 2026',
+      reason: 'Test reason', title: 'Test Event', date: '2026-11-26', hours: '24',
+    };
+    const rendered = renderMessage(cfg, key, previewVars);
+    if (!rendered) {
+      return interaction.reply({ content: 'No dweeb design found for this key.', flags: MessageFlags.Ephemeral });
+    }
+    return interaction.reply({ ...rendered, flags: rendered.flags | MessageFlags.Ephemeral });
+  }
+
+  if (interaction.isButton() && interaction.customId === 'cfg_texts_back') {
+    const cfg = await GuildConfig.findOne({ guildId });
+    return interaction.editReply(configPanel(cfg, [
+      new ActionRowBuilder().addComponents(
+        new StringSelectMenuBuilder().setCustomId('cfg_texts_category').setPlaceholder('Select a category...').addOptions([
+          { label: '🎫 Tickets', value: 'tickets', description: 'Ticket welcome, claim, close, rating, inactivity, auto-close' },
+          { label: '🤝 Partners', value: 'partners', description: 'Partner welcome, list header, anniversary, broken invite' },
+          { label: '📋 Reviews', value: 'reviews', description: 'Review intro, reminder, overdue' },
+          { label: '⚠️ Infractions', value: 'infractions', description: 'Warning, strike, appeal received/accepted/rejected' },
+          { label: '📣 Events', value: 'events', description: 'Event approved, denied, reminder' },
+        ])
+      ),
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId('cfg_back').setLabel('← Back').setStyle(ButtonStyle.Secondary)
+      ),
+    ]));
   }
 
   if (interaction.isStringSelectMenu() && interaction.customId === 'cfg_auto_pick') {
@@ -350,6 +468,29 @@ async function handleConfigInteraction(interaction) {
       const value = interaction.fields.getTextInputValue('text_value');
       await GuildConfig.findOneAndUpdate({ guildId }, { [key]: value }, { upsert: true });
       return interaction.editReply(successCard('Text updated successfully.'));
+    }
+    if (interaction.customId.startsWith('cfg_text_dweeb_modal:')) {
+      const key = interaction.customId.replace('cfg_text_dweeb_modal:', '');
+      const entry = TEXT_DEFAULTS[key];
+      if (!entry?.designable) {
+        return interaction.editReply(errorCard('This text does not support dweeb designs.'));
+      }
+      let payload;
+      try {
+        payload = JSON.parse(interaction.fields.getTextInputValue('json_payload'));
+        const { cleanPayload } = require('../commands/dweeb');
+        payload = cleanPayload(payload);
+        payload.flags = 32768;
+      } catch {
+        return interaction.editReply(errorCard('Invalid JSON. Please copy the exact JSON from dweeb.faizo.net.'));
+      }
+      await GuildConfig.findOneAndUpdate(
+        { guildId },
+        { $set: { [`designs.${key}`]: { json: payload, updatedAt: new Date(), updatedBy: interaction.user.id } } },
+        { upsert: true }
+      );
+      await audit(guildId, interaction.user.id, 'design_set', 'text', key);
+      return interaction.editReply(successCard(`Dweeb design saved for **${entry.label || key}**. Use "Preview" to test it.`));
     }
     if (interaction.customId === 'cfg_reviewLink_modal') {
       const value = interaction.fields.getTextInputValue('link_value');

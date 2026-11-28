@@ -1,11 +1,12 @@
 'use strict';
-const { SlashCommandBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder } = require('discord.js');
+const { SlashCommandBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, MessageFlags } = require('discord.js');
 const EventRequest = require('../models/EventRequest');
 const GuildConfig  = require('../models/GuildConfig');
 const { eventRequestCard, eventAnnouncementCard, eventAnnouncementCardWithCount, errorCard, successCard, logCard } = require('../ui');
 const { isStaff } = require('../utils/permissions');
 const { EMOJI, EVENT_REQUEST_COOLDOWN_MS } = require('../theme');
 const { audit } = require('../utils/audit');
+const { renderMessage } = require('../utils/texts');
 
 const cooldowns = new Map();
 
@@ -15,7 +16,7 @@ module.exports = {
     .setDescription('Submit an affiliate event or shift for staff approval.')
     .addStringOption(o => o.setName('title').setDescription('Event title').setRequired(true))
     .addStringOption(o => o.setName('description').setDescription('Event description').setRequired(true))
-    .addStringOption(o => o.setName('date').setDescription('Date & time (e.g. July 20, 2025 at 3PM UTC)').setRequired(true))
+    .addStringOption(o => o.setName('date').setDescription('Date & time (e.g. 2026-11-26 15:00 UTC)').setRequired(true))
     .addStringOption(o => o.setName('type').setDescription('Type').setRequired(true)
       .addChoices({ name: 'Event', value: 'Event' }, { name: 'Shift', value: 'Shift' }))
     .addStringOption(o => o.setName('time').setDescription('Structured time: YYYY-MM-DD HH:mm (UTC)').setRequired(false)),
@@ -24,6 +25,9 @@ module.exports = {
     const { guildId } = interaction;
     const cfg = await GuildConfig.findOne({ guildId });
     if (!cfg?.announcementChannel) return interaction.reply(errorCard('No announcement channel configured. Ask an admin to run `/config`.'));
+
+    const now = new Date();
+    const example = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
     const key  = `${guildId}:${interaction.user.id}`;
     const last = cooldowns.get(key) || 0;
@@ -38,7 +42,7 @@ module.exports = {
     if (timeStr) {
       const parsed = new Date(timeStr.replace(' ', 'T') + ':00Z');
       if (isNaN(parsed.getTime())) {
-        return interaction.reply(errorCard('Invalid time format. Please use: YYYY-MM-DD HH:mm (UTC), e.g. 2025-07-20 15:00'));
+        return interaction.reply(errorCard(`Invalid time format. Please use: YYYY-MM-DD HH:mm (UTC), e.g. ${example}`));
       }
       startsAt = parsed;
     }
@@ -71,7 +75,7 @@ async function handleEventDecision(interaction) {
   const { guildId, member } = interaction;
 
   const cfg = await GuildConfig.findOne({ guildId });
-  if (!isStaff(member, cfg)) return interaction.reply(errorCard('You need the PR Staff role to approve or deny event requests.'));
+  if (!isStaff(member, cfg)) return interaction.reply(errorCard('You need the Public Relations Staff role to approve or deny event requests.'));
 
   const req = await EventRequest.findOne({ _id: reqId, guildId }).catch(() => null);
   if (!req) return interaction.reply(errorCard('Event request not found.'));
@@ -102,6 +106,12 @@ async function handleEventDecision(interaction) {
   ));
 
   await audit(guildId, interaction.user.id, 'event_approve', 'event', reqId, { title: req.title });
+  try {
+    const user = await interaction.client.users.fetch(req.submitterId);
+    const { renderEventCard } = require('../ui');
+    const card = renderEventCard(req, 'approved', interaction.user.id, null, cfg);
+    await user.send(card).catch(() => {});
+  } catch {}
   await require('./partner').sendLog(interaction.client, guildId,
     `${EMOJI.event} Event Approved — ${req.title}`,
     `Approved by <@${interaction.user.id}>`
@@ -115,12 +125,12 @@ async function handleEventDenyModal(interaction) {
 
   const cfg = await GuildConfig.findOne({ guildId });
   if (!require('../utils/permissions').isStaff(member, cfg)) {
-    return interaction.reply({ content: 'No permission.', ephemeral: true });
+    return interaction.reply({ content: 'No permission.', flags: MessageFlags.Ephemeral });
   }
 
   const req = await EventRequest.findOne({ _id: reqId, guildId });
   if (!req || req.status !== 'pending') {
-    return interaction.reply({ content: 'Request not found or already decided.', ephemeral: true });
+    return interaction.reply({ content: 'Request not found or already decided.', flags: MessageFlags.Ephemeral });
   }
 
   await EventRequest.findByIdAndUpdate(reqId, { status: 'denied', decidedBy: interaction.user.id, decidedAt: new Date(), denyReason: reason });
@@ -128,13 +138,15 @@ async function handleEventDenyModal(interaction) {
 
   try {
     const user = await interaction.client.users.fetch(updatedReq.submitterId);
-    const { getText } = require('../utils/texts');
-    const cfg = await require('../models/GuildConfig').findOne({ guildId });
-    await user.send(errorCard(
-      getText(cfg, 'event_denied', { user: `<@${updatedReq.submitterId}>`, title: updatedReq.title, reason: reason || '' }) +
+    const { renderEventCard } = require('../ui');
+    const card = renderEventCard(updatedReq, 'denied', interaction.user.id, reason, cfg);
+    await user.send(card).catch(() => {});
+    /* 
+
       (reason ? `\n\n**Reason:** ${reason}` : ''), false
     ));
   } catch {}
+    */
 
   // V2 fix: update to a log card — no components:[]
   await interaction.update(logCard(

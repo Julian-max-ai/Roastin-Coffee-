@@ -46,7 +46,8 @@ async function infractionExpiryJob(setLastRun) {
                 guildId: cfg.guildId, partnerId: partner._id.toString(),
                 type: 'strike', removed: false, expired: false,
               });
-              const newStatus = activeStrikes >= 3 ? 'inactive' : activeStrikes >= 2 ? 'probation' : 'active';
+              const strikeLimit = cfg.automation?.strikeLimit ?? 3;
+              const newStatus = activeStrikes >= strikeLimit ? 'inactive' : activeStrikes >= strikeLimit - 1 ? 'probation' : 'active';
               if (partner.status !== newStatus) {
                 await Partner.findByIdAndUpdate(partner._id, { status: newStatus });
               }

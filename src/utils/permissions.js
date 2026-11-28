@@ -27,7 +27,7 @@ async function requireLevel(interaction, minLevel, client) {
   const cfg = await (require('../models/GuildConfig')).findOne({ guildId: interaction.guildId }).catch(() => null);
   const member = interaction.member;
   if (hasLevel(member, cfg, minLevel)) return true;
-  const labels = { ADMIN: 'Admin', STAFF: 'PR Staff', PARTNER_REP: 'Partner Representative' };
+  const labels = { ADMIN: 'Admin', STAFF: 'Public Relations Staff', PARTNER_REP: 'Partner Representative' };
   const needed = typeof minLevel === 'string' ? minLevel : Object.keys(LEVEL).find(k => LEVEL[k] === minLevel);
   await interaction.reply({ content: `You need the role **${labels[needed] || needed}**.`, ephemeral: true }).catch(() => {});
   return false;
