@@ -141,12 +141,7 @@ async function handleEventDenyModal(interaction) {
     const { renderEventCard } = require('../ui');
     const card = renderEventCard(updatedReq, 'denied', interaction.user.id, reason, cfg);
     await user.send(card).catch(() => {});
-    /* 
-
-      (reason ? `\n\n**Reason:** ${reason}` : ''), false
-    ));
   } catch {}
-    */
 
   // V2 fix: update to a log card — no components:[]
   await interaction.update(logCard(

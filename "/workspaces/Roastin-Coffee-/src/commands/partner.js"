@@ -1,0 +1,4 @@
+        await channel.send(cardFn({ title: `🤝 Welcome, ${name}!`, description: welcomeDesc + '\\n\\nMonthly reviews, infraction notices and announcements for your partnership are posted here.', color: require('../theme').COLORS.primary, buttons: [new ButtonBuilder().setLabel('Roblox Group').setStyle(ButtonStyle.Link).setURL(roblox), new ButtonBuilder().setLabel('Discord Server').setStyle(ButtonStyle.Link).setURL(disc)], ephemeral: false })).catch(() => {});
+      }
+
+      await updatePartnerList(interaction.client, guildId);

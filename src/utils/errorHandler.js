@@ -1,4 +1,5 @@
 'use strict';
+const { MessageFlags } = require('discord.js');
 const { errorCard } = require('../ui');
 
 async function handleError(interaction, err) {
@@ -8,7 +9,7 @@ async function handleError(interaction, err) {
     if (interaction.replied || interaction.deferred) {
       await interaction.editReply(msg).catch(() => {});
     } else {
-      await interaction.reply({ ...msg, ephemeral: true }).catch(() => {});
+      await interaction.reply({ ...msg, flags: MessageFlags.Ephemeral }).catch(() => {});
     }
   } catch {}
 }

@@ -72,9 +72,7 @@ module.exports = {
       checks.push({ name: `Job: ${job}`, ok: last ? true : 'warn', detail: last ? `Last run: ${last.toISOString()}` : 'Never run' });
     }
 
-    // Partner channel missing
-    // Partner channel check
-    const partners = await (require('../models/Partner')).find({ guildId }).catch(() => []);
+    // Partner channels: missing channel flag + inaccessible channels
     const missingChannels = partners.filter(p => p.channelMissing).length;
     const badChannels = [];
     for (const p of partners) {

@@ -12,7 +12,7 @@ function checkStatus(id, cfg, guild) {
       return perms.every(p => me.permissions.has(PermissionFlagsBits[p]));
     }
     case 'roles': return (cfg.adminRoles?.length > 0) && (cfg.prStaffRoles?.length > 0);
-    case 'channels': return cfg.logChannel && cfg.reviewChannel && cfg.transcriptChannel;
+    case 'channels': return cfg.logChannel && cfg.transcriptChannel;
     case 'tickets': return !!cfg.ticketCategory;
     case 'dweeb': return true;
     case 'partners': return true;
@@ -31,7 +31,7 @@ const SETUP_STEPS = [
     how: ['Select existing roles or create new ones.', 'Admin: full access to config/setup.', 'Staff: partners, tickets, infractions.', 'Rep: reviews and events.'] },
   { id: 'channels', required: true, title: 'Channels',
     why: 'Log, transcript, announcement, and partner list channels are needed. Each partner gets their own channel via /partner add.',
-    how: ['Click "Create all for me" to auto-create a "Roastin Public Relations" category with 5 channels.', 'Or select existing channels.', 'Staff-only channels are hidden from @everyone.'] },
+    how: ['Click "Create all for me" to auto-create a "Roastin Public Relations" category with channels.', 'Or select existing channels.', 'Staff-only channels are hidden from @everyone.'] },
   { id: 'tickets', required: true, title: 'Tickets',
     why: 'Ticket system for support, partnerships, and reports.',
     how: ['Create or select a ticket category.', 'Initialize ticket types (general, partnership, report).', 'Toggle auto-close and ratings.'] },

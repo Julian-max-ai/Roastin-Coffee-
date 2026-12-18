@@ -1,5 +1,5 @@
 'use strict';
-const { PermissionFlagsBits } = require('discord.js');
+const { PermissionFlagsBits, MessageFlags } = require('discord.js');
 
 const LEVEL = { PUBLIC: 0, PARTNER_REP: 1, STAFF: 2, ADMIN: 3 };
 
@@ -29,7 +29,7 @@ async function requireLevel(interaction, minLevel, client) {
   if (hasLevel(member, cfg, minLevel)) return true;
   const labels = { ADMIN: 'Admin', STAFF: 'Public Relations Staff', PARTNER_REP: 'Partner Representative' };
   const needed = typeof minLevel === 'string' ? minLevel : Object.keys(LEVEL).find(k => LEVEL[k] === minLevel);
-  await interaction.reply({ content: `You need the role **${labels[needed] || needed}**.`, ephemeral: true }).catch(() => {});
+  await interaction.reply({ content: `You need the role **${labels[needed] || needed}**.`, flags: MessageFlags.Ephemeral }).catch(() => {});
   return false;
 }
 

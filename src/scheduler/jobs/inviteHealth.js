@@ -5,6 +5,7 @@ const { card, logCard } = require('../../ui');
 const { EMOJI, COLORS } = require('../../theme');
 const { getText, renderMessage } = require('../../utils/texts');
 const { audit } = require('../../utils/audit');
+const { getReps } = require('../../utils/partnerChannel');
 
 const SLEEP = 500;
 
@@ -52,7 +53,7 @@ async function inviteHealthJob(client, setLastRun) {
           } else {
             invitePayload = card({
           title: `${EMOJI.warning} Invite Health Check`,
-          description: getText(cfg, 'invite_broken', { partner: invalid.map(p=>p.name).join(', '), rep: '' }) + `\n\nThe following Discord invites appear invalid:\n${invalid.map(p => `• **${p.name}** (<@${p.representativeId}>)`).join('\n')}`,
+          description: getText(cfg, 'invite_broken', { partner: invalid.map(p=>p.name).join(', '), rep: '' }) + `\n\nThe following Discord invites appear invalid:\n${invalid.map(p => `• **${p.name}** (<@${getReps(p).map(r => `<@${r}>`).join(', ')}>)`).join('\n')}`,
           color: COLORS.warning,
           buttons: [],
           ephemeral: false,

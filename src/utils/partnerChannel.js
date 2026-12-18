@@ -12,6 +12,10 @@ async function resolvePartnerChannel(guild, partner, cfg) {
   return null;
 }
 
+function getReps(partner) {
+  return (partner.representativeIds?.length ? partner.representativeIds : [partner.representativeId]).filter(Boolean);
+}
+
 async function sendToPartner(guild, partner, cfg, payload, { pingReps = false } = {}) {
   const channel = await resolvePartnerChannel(guild, partner, cfg);
   if (!channel) {
@@ -19,7 +23,7 @@ async function sendToPartner(guild, partner, cfg, payload, { pingReps = false } 
     await Partner.findByIdAndUpdate(partner._id, { channelMissing: true }).catch(() => {});
     return null;
   }
-  const reps = partner.representativeIds?.length ? partner.representativeIds : [partner.representativeId];
+  const reps = getReps(partner);
   const sendOpts = { ...payload };
   if (pingReps && reps.length) {
     sendOpts.content = reps.map(r => `<@${r}>`).join(' ');
@@ -29,4 +33,4 @@ async function sendToPartner(guild, partner, cfg, payload, { pingReps = false } 
   return channel;
 }
 
-module.exports = { resolvePartnerChannel, sendToPartner };
+module.exports = { resolvePartnerChannel, sendToPartner, getReps };

@@ -222,7 +222,7 @@ module.exports = {
               new ButtonBuilder().setCustomId(`ticket_keep_open:${ticket._id}`).setLabel('Keep Open').setStyle(ButtonStyle.Secondary),
               new ButtonBuilder().setCustomId(`ticket_agree_close:${ticket._id}`).setLabel('Close Ticket').setStyle(ButtonStyle.Danger),
             ],
-            ephemeral: false,
+            flags: MessageFlags.IsComponentsV2,
           })).catch(() => {});
         }
       } catch {}
@@ -417,7 +417,7 @@ async function handleTicketCloseRequest(interaction) {
         new ButtonBuilder().setCustomId(`ticket_agree_close:${ticket._id}`).setLabel('Close').setStyle(ButtonStyle.Danger),
         new ButtonBuilder().setCustomId(`ticket_keep_open:${ticket._id}`).setLabel('Keep Open').setStyle(ButtonStyle.Secondary),
       ],
-      ephemeral: false,
+      flags: MessageFlags.IsComponentsV2,
     });
   }
 
@@ -468,7 +468,7 @@ async function handleTicketClose(interaction) {
       new ButtonBuilder().setCustomId(`ticket_confirm_close:${channel.id}`).setLabel('Yes, close').setStyle(ButtonStyle.Danger),
       new ButtonBuilder().setCustomId('ticket_cancel_close').setLabel('Cancel').setStyle(ButtonStyle.Secondary),
     ],
-    ephemeral: true,
+    flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
   }));
 }
 
@@ -678,7 +678,7 @@ async function handleTicketRelease(interaction) {
       description: `This ticket is unassigned again. A staff member will pick it up shortly.\nPing: <@${ticket.userId}>`,
       color: COLORS.primary,
       buttons: [],
-      ephemeral: false,
+      flags: MessageFlags.IsComponentsV2,
     }), allowedMentions: { users: [ticket.userId] } }).catch(() => {});
   } catch {}
 

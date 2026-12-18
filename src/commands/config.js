@@ -448,18 +448,65 @@ async function handleConfigInteraction(interaction) {
   }
 
   if (interaction.isButton() && interaction.customId === 'cfg_setReviewQuestions') {
+    return showReviewQuestionsPanel(interaction, guildId);
+  }
+
+  if (interaction.isButton() && interaction.customId.startsWith('cfg_rq:')) {
+    const parts = interaction.customId.split(':');
+    const action = parts[1];
     const cfg = await GuildConfig.findOne({ guildId });
-    const current = (cfg?.reviewQuestions || []).join('\n');
-    const modal = new ModalBuilder().setCustomId('cfg_reviewQuestions_modal').setTitle('Set Review Questions');
-    modal.addComponents(new ActionRowBuilder().addComponents(
-      new TextInputBuilder()
-        .setCustomId('questions_value')
-        .setLabel('Review questions (one per line)')
-        .setStyle(TextInputStyle.Paragraph)
-        .setValue(current)
-        .setRequired(true)
-    ));
-    return interaction.showModal(modal);
+    const questions = cfg?.reviewQuestions || [];
+
+    if (action === 'add') {
+      if (questions.length >= 10) {
+        return interaction.reply({ content: 'Maximum 10 questions reached.', flags: MessageFlags.Ephemeral });
+      }
+      const modal = new ModalBuilder().setCustomId('cfg_rq_add_modal').setTitle('Add Review Question');
+      modal.addComponents(new ActionRowBuilder().addComponents(
+        new TextInputBuilder().setCustomId('rq_text').setLabel('Question text').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(45)
+      ));
+      return interaction.showModal(modal);
+    }
+    if (action === 'edit') {
+      const select = new StringSelectMenuBuilder().setCustomId('cfg_rq_edit_select').setPlaceholder('Select question to edit');
+      questions.forEach((q, i) => {
+        select.addOptions({ label: `${i + 1}. ${q}`.slice(0, 100), value: String(i) });
+      });
+      return interaction.editReply(configPanel(cfg, [
+        new ActionRowBuilder().addComponents(select),
+        new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId('cfg_setReviewQuestions').setLabel('← Back').setStyle(ButtonStyle.Secondary)
+        ),
+      ]));
+    }
+    if (action === 'delete') {
+      const select = new StringSelectMenuBuilder().setCustomId('cfg_rq_delete_select').setPlaceholder('Select question to delete');
+      questions.forEach((q, i) => {
+        select.addOptions({ label: `${i + 1}. ${q}`.slice(0, 100), value: String(i) });
+      });
+      return interaction.editReply(configPanel(cfg, [
+        new ActionRowBuilder().addComponents(select),
+        new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId('cfg_setReviewQuestions').setLabel('← Back').setStyle(ButtonStyle.Secondary)
+        ),
+      ]));
+    }
+    if (action === 'up' || action === 'down') {
+      const idx = parseInt(parts[2], 10);
+      if (action === 'up' && idx > 0) {
+        [questions[idx - 1], questions[idx]] = [questions[idx], questions[idx - 1]];
+      } else if (action === 'down' && idx < questions.length - 1) {
+        [questions[idx + 1], questions[idx]] = [questions[idx], questions[idx + 1]];
+      }
+      await GuildConfig.findOneAndUpdate({ guildId }, { reviewQuestions: questions }, { upsert: true });
+      await audit(guildId, interaction.user.id, 'review_questions_changed', 'config', guildId, { questions });
+      return showReviewQuestionsPanel(interaction, guildId);
+    }
+    if (action === 'reset') {
+      await GuildConfig.findOneAndUpdate({ guildId }, { reviewQuestions: ['How active was your group this month?', 'Any events hosted?', 'Any issues to report?'] }, { upsert: true });
+      await audit(guildId, interaction.user.id, 'review_questions_changed', 'config', guildId, { questions: ['default'] });
+      return showReviewQuestionsPanel(interaction, guildId);
+    }
   }
 
   if (interaction.isModalSubmit()) {
@@ -497,25 +544,91 @@ async function handleConfigInteraction(interaction) {
       await GuildConfig.findOneAndUpdate({ guildId }, { reviewLink: value }, { upsert: true });
       return interaction.editReply(successCard('Review link updated.'));
     }
-    if (interaction.customId === 'cfg_reviewQuestions_modal') {
-      const raw = interaction.fields.getTextInputValue('questions_value');
-      const questions = raw.split('\n')
-        .map(q => q.trim())
-        .filter(q => q.length > 0)
-        .slice(0, 5)
-        .map(q => q.slice(0, 45));
-      if (questions.length === 0) {
-        return interaction.editReply(errorCard('Please enter at least one question.'));
-      }
+    if (interaction.customId.startsWith('cfg_rq_edit_modal:')) {
+      const idx = parseInt(interaction.customId.split(':')[1], 10);
+      const value = interaction.fields.getTextInputValue('rq_text');
+      const cfg = await GuildConfig.findOne({ guildId });
+      const questions = cfg?.reviewQuestions || [];
+      questions[idx] = value.slice(0, 45);
       await GuildConfig.findOneAndUpdate({ guildId }, { reviewQuestions: questions }, { upsert: true });
-      return interaction.editReply(successCard(`Review questions updated (${questions.length}).`));
+      await audit(guildId, interaction.user.id, 'review_questions_changed', 'config', guildId, { questions });
+      return showReviewQuestionsPanel(interaction, guildId);
     }
+    if (interaction.customId === 'cfg_rq_add_modal') {
+      const value = interaction.fields.getTextInputValue('rq_text');
+      const cfg = await GuildConfig.findOne({ guildId });
+      const questions = cfg?.reviewQuestions || [];
+      if (questions.length >= 10) {
+        return interaction.editReply(errorCard('Maximum 10 questions reached.'));
+      }
+      questions.push(value.slice(0, 45));
+      await GuildConfig.findOneAndUpdate({ guildId }, { reviewQuestions: questions }, { upsert: true });
+      await audit(guildId, interaction.user.id, 'review_questions_changed', 'config', guildId, { questions });
+      return showReviewQuestionsPanel(interaction, guildId);
+    }
+  }
+
+  if (interaction.isStringSelectMenu() && interaction.customId === 'cfg_rq_edit_select') {
+    const idx = parseInt(interaction.values[0], 10);
+    const cfg = await GuildConfig.findOne({ guildId });
+    const questions = cfg?.reviewQuestions || [];
+    const modal = new ModalBuilder().setCustomId(`cfg_rq_edit_modal:${idx}`).setTitle(`Edit Question ${idx + 1}`);
+    modal.addComponents(new ActionRowBuilder().addComponents(
+      new TextInputBuilder().setCustomId('rq_text').setLabel('Question text').setStyle(TextInputStyle.Short).setValue(questions[idx] ?? '').setRequired(true).setMaxLength(45)
+    ));
+    return interaction.showModal(modal);
+  }
+
+  if (interaction.isStringSelectMenu() && interaction.customId === 'cfg_rq_delete_select') {
+    const idx = parseInt(interaction.values[0], 10);
+    const cfg = await GuildConfig.findOne({ guildId });
+    const questions = cfg?.reviewQuestions || [];
+    questions.splice(idx, 1);
+    await GuildConfig.findOneAndUpdate({ guildId }, { reviewQuestions: questions }, { upsert: true });
+    await audit(guildId, interaction.user.id, 'review_questions_changed', 'config', guildId, { questions });
+    return showReviewQuestionsPanel(interaction, guildId);
   }
 
   if (interaction.isButton() && interaction.customId === 'cfg_back') {
     const cfg = await GuildConfig.findOne({ guildId });
     return interaction.editReply(configPanel(cfg, [mainMenu()]));
   }
+}
+
+async function showReviewQuestionsPanel(interaction, guildId) {
+  const cfg = await GuildConfig.findOne({ guildId });
+  const questions = cfg?.reviewQuestions || [];
+  let desc = `**Review Questions** (${questions.length}/10)\n\n`;
+  questions.forEach((q, i) => {
+    desc += `${i + 1}. ${q}\n`;
+  });
+  if (questions.length === 0) desc += '*No questions set.*\n';
+  desc += '\nUse the buttons below to manage questions.';
+
+  const rows = [];
+  const btnRow = new ActionRowBuilder();
+  if (questions.length < 10) {
+    btnRow.addComponents(new ButtonBuilder().setCustomId('cfg_rq:add').setLabel('Add').setStyle(ButtonStyle.Primary).setEmoji('➕'));
+  }
+  if (questions.length > 0) {
+    btnRow.addComponents(new ButtonBuilder().setCustomId('cfg_rq:edit').setLabel('Edit').setStyle(ButtonStyle.Secondary).setEmoji('✏️'));
+    btnRow.addComponents(new ButtonBuilder().setCustomId('cfg_rq:delete').setLabel('Delete').setStyle(ButtonStyle.Danger).setEmoji('🗑️'));
+  }
+  btnRow.addComponents(new ButtonBuilder().setCustomId('cfg_rq:reset').setLabel('Reset to Default').setStyle(ButtonStyle.Secondary));
+  rows.push(btnRow);
+
+  const moveRow = new ActionRowBuilder();
+  questions.forEach((_, i) => {
+    if (i > 0) moveRow.addComponents(new ButtonBuilder().setCustomId(`cfg_rq:up:${i}`).setLabel(`↑${i + 1}`).setStyle(ButtonStyle.Secondary));
+    if (i < questions.length - 1) moveRow.addComponents(new ButtonBuilder().setCustomId(`cfg_rq:down:${i}`).setLabel(`↓${i + 1}`).setStyle(ButtonStyle.Secondary));
+  });
+  if (moveRow.components.length > 0) rows.push(moveRow);
+
+  rows.push(new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('cfg_setReviewQuestions').setLabel('← Back').setStyle(ButtonStyle.Secondary)
+  ));
+
+  return interaction.editReply(configPanel(cfg, rows));
 }
 
 module.exports.handleConfigInteraction = handleConfigInteraction;

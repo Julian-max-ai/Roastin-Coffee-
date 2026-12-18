@@ -1,0 +1,430 @@
+{
+  "rootFolder": "/workspaces/Roastin-Coffee-",
+  "analyzedAt": "2026-12-18T10:26:34.925Z",
+  "rootStructure": [
+    {
+      "name": "\"",
+      "type": "dir"
+    },
+    {
+      "name": ".gitignore",
+      "type": "file",
+      "size": 39,
+      "lines": 5
+    },
+    {
+      "name": "Aufgabe",
+      "type": "file",
+      "size": 21476,
+      "lines": 136
+    },
+    {
+      "name": "DEVLOG.md",
+      "type": "file",
+      "size": 3357,
+      "lines": 85
+    },
+    {
+      "name": "README.md",
+      "type": "file",
+      "size": 4577,
+      "lines": 119
+    },
+    {
+      "name": "deploy-commands.js",
+      "type": "file",
+      "size": 784,
+      "lines": 22
+    },
+    {
+      "name": "node_modules",
+      "type": "dir"
+    },
+    {
+      "name": "overview.json",
+      "type": "file",
+      "size": 13066,
+      "lines": 430
+    },
+    {
+      "name": "overview_architecture.puml",
+      "type": "file",
+      "size": 246,
+      "lines": 7
+    },
+    {
+      "name": "package-lock.json",
+      "type": "file",
+      "size": 22900,
+      "lines": 603
+    },
+    {
+      "name": "package.json",
+      "type": "file",
+      "size": 450,
+      "lines": 19
+    },
+    {
+      "name": "render.yaml",
+      "type": "file",
+      "size": 351,
+      "lines": 17
+    },
+    {
+      "name": "src",
+      "type": "dir"
+    }
+  ],
+  "rootFileSnippets": {
+    "Aufgabe": [
+      "Roastin Coffee PR Bot: Ist-Zustand, offene Fehler, Weiterarbeit",
+      "An die KI, die jetzt weiterarbeitet: Eine vorherige KI hat dieses Projekt mitten in einer Überarbeitung abgebrochen (Limit erreicht). Sie hatte gerade begonnen, Bugfixes und neue Features einzubauen. Dieses Dokument beschreibt von Grund auf, was im Bot aktuell steckt, welche Fehler ich beim Lesen des gesamten Codes gefunden habe und was noch fehlt.",
+      "Wichtigste Regel: Das bestehende System bleibt, wie es ist. Architektur, Design (src/theme/, src/ui/), Befehlsnamen, Datenbank-Schemas, customIds und Workflows werden beibehalten. Du setzt nichts neu auf und baust nichts um, sondern machst genau da weiter, wo die vorherige KI aufgehört hat: erst die Fehler beheben (Teil 3), dann die offenen Erweiterungen umsetzen (Teil 4).",
+      "Vor dem Start: Der Stand unten entspricht dem GitHub-Commit e18af54 (\"Fix: correct defer/reply strategy per command type\"). Die vorherige KI hat danach vielleicht lokal weitergearbeitet, ohne zu pushen. Führe zuerst git status und git diff aus. Wenn es lokale, nicht committete Änderungen gibt, prüfe und übernimm sie (nicht überschreiben) und gleiche sie mit diesem Dokument ab. Wenn dieses Dokument dem lokalen Code widerspricht, gilt der lokale Code, und du weist kurz darauf hin.",
+      "1. Überblick",
+      "Zweck: Discord-PR-Bot für die Roblox-Café-Gruppe \"Roastin' Coffee\". Verwaltet Partner, Verwarnungen, Tickets, monatliche Reviews und Event-Anfragen.",
+      "Stack: Node.js (CommonJS), discord.js ^14.14.1 (Components V2), mongoose ^8 (MongoDB Atlas), node-cron, dotenv. Hosting auf Render (Free), Code auf GitHub.",
+      "Env-Variablen (Namen nie ändern): DISCORD_TOKEN, CLIENT_ID, MONGODB_URI, optional BRAND_LOGO_URL, PORT (Render).",
+      "Intents: nur Guilds. Nachrichten-Inhalte werden nicht gelesen.",
+      "Start: src/index.js startet einen Mini-HTTP-Server (OK, für Keep-Alive), lädt alle Dateien aus src/commands/ und src/events/ automatisch, startet einen Cron (1. des Monats, 09:00 UTC → Monats-Reviews), setzt globale Handler für unhandledRejection/uncaughtException, verbindet MongoDB und loggt dann ein."
+    ],
+    "DEVLOG.md": [
+      "# Roastin Coffee Public Relations Bot — Development Log",
+      "",
+      "## System Overview",
+      "Discord Public Relations Bot for Roastin Coffee Roblox Café Group.",
+      "Hosted on Render (Web Service), DB on MongoDB Atlas, Code on GitHub.",
+      "Stack: Node.js (CommonJS), discord.js ^14.14.1 (Components V2), mongoose ^8, node-cron, dotenv.",
+      "",
+      "---",
+      "",
+      "## Commands"
+    ],
+    "README.md": [
+      "# ☕ Roastin Coffee — Public Relations Bot",
+      "",
+      "Discord Public Relations bot for the Roblox café group **Roastin' Coffee**. Manages partners, infractions, tickets, monthly reviews and event requests across multiple Discord servers.",
+      "",
+      "## Commands",
+      "",
+      "| Command | Description | Permission |",
+      "|---------|-------------|------------|",
+      "| `/config` | Interactive server configuration panel | Administrator |",
+      "| `/partner add/remove/edit/list/info` | Manage partner groups | Manage Guild |"
+    ],
+    "deploy-commands.js": [
+      "require('dotenv').config();",
+      "const { REST } = require('@discordjs/rest');",
+      "const { Routes } = require('discord-api-types/v10');",
+      "const fs = require('fs');",
+      "const path = require('path');",
+      "",
+      "const commands = [];",
+      "const commandsPath = path.join(__dirname, 'src', 'commands');",
+      "",
+      "for (const file of fs.readdirSync(commandsPath).filter(f => f.endsWith('.js'))) {"
+    ],
+    "overview.json": [
+      "{",
+      "\"rootFolder\": \"/workspaces/Roastin-Coffee-\",",
+      "\"analyzedAt\": \"2026-12-12T20:50:55.259Z\",",
+      "\"rootStructure\": [",
+      "{",
+      "\"name\": \"\\\"\",",
+      "\"type\": \"dir\"",
+      "},",
+      "{",
+      "\"name\": \".gitignore\","
+    ],
+    "overview_architecture.puml": [
+      "@startuml",
+      "' Generated by SASVA Maria on 2026-12-12T20:51:13.875Z",
+      "' ERROR: Diagram generation failed",
+      "",
+      "note \"Architecture Diagram Generation Failed\\n\\nError: No chat model configured\\n\\nPlease check the logs for more details.\" as ErrorNote",
+      "",
+      "@enduml"
+    ],
+    "package-lock.json": [
+      "{",
+      "\"name\": \"roastin-coffee-pr-bot\",",
+      "\"version\": \"1.0.0\",",
+      "\"lockfileVersion\": 3,",
+      "\"requires\": true,",
+      "\"packages\": {",
+      "\"\": {",
+      "\"name\": \"roastin-coffee-pr-bot\",",
+      "\"version\": \"1.0.0\",",
+      "\"dependencies\": {"
+    ],
+    "package.json": [
+      "{",
+      "\"name\": \"roastin-coffee-pr-bot\",",
+      "\"version\": \"1.0.0\",",
+      "\"description\": \"Discord Public Relations Bot for Roastin Coffee\",",
+      "\"main\": \"src/index.js\",",
+      "\"scripts\": {",
+      "\"start\": \"node src/index.js\",",
+      "\"deploy\": \"node deploy-commands.js\"",
+      "},",
+      "\"dependencies\": {"
+    ],
+    "render.yaml": [
+      "services:",
+      "- type: web",
+      "name: roastin-coffee-pr-bot",
+      "runtime: node",
+      "buildCommand: npm install",
+      "startCommand: npm start",
+      "healthCheckPath: /",
+      "envVars:",
+      "- key: DISCORD_TOKEN",
+      "sync: false"
+    ]
+  },
+  "importantFolders": [
+    {
+      "path": ".kilo/worktrees/honey-month/src/services",
+      "category": "backend",
+      "fileCount": 1,
+      "primaryLanguage": "JavaScript"
+    },
+    {
+      "path": ".kilo/worktrees/honey-month/src/ui",
+      "category": "frontend",
+      "fileCount": 1,
+      "primaryLanguage": "JavaScript"
+    },
+    {
+      "path": "src/services",
+      "category": "backend",
+      "fileCount": 1,
+      "primaryLanguage": "JavaScript"
+    },
+    {
+      "path": "src/ui",
+      "category": "frontend",
+      "fileCount": 1,
+      "primaryLanguage": "JavaScript"
+    }
+  ],
+  "readmeParagraphs": {
+    ".kilo/worktrees/honey-month": "# ☕ Roastin Coffee — Public Relations Bot",
+    "root": "# ☕ Roastin Coffee — Public Relations Bot"
+  },
+  "totals": {
+    "numFiles": 537,
+    "numDirs": 37,
+    "totalSizeBytes": 14734389,
+    "totalLinesOfCode": 11548
+  },
+  "fileCategories": {
+    "other": 13,
+    "config": 406,
+    "documentation": 4,
+    "source": 114
+  },
+  "linesOfCodePerLanguage": {
+    "JavaScript": 11548
+  },
+  "filesPerLanguage": {
+    "JavaScript": 114
+  },
+  "projectTypes": [
+    "JavaScript/Node.js"
+  ],
+  "frameworks": [],
+  "entryPoints": [
+    ".kilo/worktrees/honey-month/src/index.js",
+    "src/index.js"
+  ],
+  "ciCdTools": [],
+  "packageManagers": [
+    "npm/yarn"
+  ],
+  "topLevelDirectories": [
+    {
+      "name": "src",
+      "numFiles": 56,
+      "totalLoc": 6139,
+      "dominantLanguage": "JavaScript"
+    },
+    {
+      "name": "\"",
+      "numFiles": 1,
+      "totalLoc": 0
+    }
+  ],
+  "detailedDirectories": [
+    {
+      "path": "src",
+      "name": "src",
+      "level": 1,
+      "numFiles": 56,
+      "totalLoc": 6139,
+      "dominantLanguage": "JavaScript",
+      "category": "General",
+      "description": "General module with 56 files (JavaScript)",
+      "subdirectories": [
+        {
+          "path": "src/commands",
+          "name": "commands",
+          "level": 2,
+          "numFiles": 11,
+          "totalLoc": 2922,
+          "dominantLanguage": "JavaScript",
+          "category": "General",
+          "description": "General module with 11 files (JavaScript)",
+          "subdirectories": []
+        },
+        {
+          "path": "src/scheduler",
+          "name": "scheduler",
+          "level": 2,
+          "numFiles": 14,
+          "totalLoc": 879,
+          "dominantLanguage": "JavaScript",
+          "category": "General",
+          "description": "General module with 14 files (JavaScript)",
+          "subdirectories": [
+            {
+              "path": "src/scheduler/jobs",
+              "name": "jobs",
+              "level": 3,
+              "numFiles": 12,
+              "totalLoc": 736,
+              "dominantLanguage": "JavaScript",
+              "category": "General",
+              "description": "General module with 12 files (JavaScript)",
+              "subdirectories": []
+            }
+          ]
+        },
+        {
+          "path": "src/events",
+          "name": "events",
+          "level": 2,
+          "numFiles": 4,
+          "totalLoc": 397,
+          "dominantLanguage": "JavaScript",
+          "category": "General",
+          "description": "General module with 4 files (JavaScript)",
+          "subdirectories": []
+        },
+        {
+          "path": "src/models",
+          "name": "models",
+          "level": 2,
+          "numFiles": 10,
+          "totalLoc": 262,
+          "dominantLanguage": "JavaScript",
+          "category": "Models/Entities",
+          "description": "Models/Entities module with 10 files (JavaScript)",
+          "subdirectories": []
+        },
+        {
+          "path": "src/services",
+          "name": "services",
+          "level": 2,
+          "numFiles": 1,
+          "totalLoc": 184,
+          "dominantLanguage": "JavaScript",
+          "category": "Service",
+          "description": "Service module with 1 files (JavaScript)",
+          "subdirectories": []
+        }
+      ]
+    },
+    {
+      "path": "\"",
+      "name": "\"",
+      "level": 1,
+      "numFiles": 1,
+      "totalLoc": 0,
+      "category": "General",
+      "description": "General module with 1 files",
+      "subdirectories": [
+        {
+          "path": "\"/workspaces",
+          "name": "workspaces",
+          "level": 2,
+          "numFiles": 1,
+          "totalLoc": 0,
+          "category": "General",
+          "description": "General module with 1 files",
+          "subdirectories": [
+            {
+              "path": "\"/workspaces/Roastin-Coffee-",
+              "name": "Roastin-Coffee-",
+              "level": 3,
+              "numFiles": 1,
+              "totalLoc": 0,
+              "category": "General",
+              "description": "General module with 1 files",
+              "subdirectories": []
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "architecturalInsights": {
+    "coreApplications": [],
+    "entryPointDetails": [
+      {
+        "path": "../../vscode/bin/linux-x64/b0a88f1ae0e77a6c2f8c67a67ff4f514ab307a97/.kilo/worktrees/honey-month/src/index.js",
+        "type": "Node.js Application",
+        "description": "JavaScript/Node.js application entry"
+      },
+      {
+        "path": "../../vscode/bin/linux-x64/b0a88f1ae0e77a6c2f8c67a67ff4f514ab307a97/src/index.js",
+        "type": "Node.js Application",
+        "description": "JavaScript/Node.js application entry"
+      }
+    ],
+    "serviceArchitecture": {
+      "microservices": [],
+      "monoliths": [],
+      "libraries": []
+    },
+    "layeredArchitecture": {
+      "presentation": [],
+      "business": [],
+      "data": [],
+      "infrastructure": []
+    }
+  },
+  "largeFiles": [
+    {
+      "path": ".codebuddy/db/vectra/index.json",
+      "sizeMb": 13.1
+    }
+  ],
+  "dependencies": {
+    "production": [
+      "@discordjs/rest",
+      "discord-api-types",
+      "discord.js",
+      "dotenv",
+      "mongoose",
+      "node-cron"
+    ],
+    "development": [],
+    "total": 6
+  },
+  "complexity": {
+    "averageFileSize": 21.50465549348231,
+    "maxFileSize": 137363.456,
+    "nestedDepth": 0,
+    "estimatedComplexity": "high"
+  },
+  "gitRepo": {
+    "firstCommitDate": "2026-11-28",
+    "totalCommits": 147,
+    "numContributors": 0,
+    "currentBranch": "main",
+    "remoteUrls": [
+      "https://github.com/Julian-max-ai/Roastin-Coffee-"
+    ]
+  }
+}

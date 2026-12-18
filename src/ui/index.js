@@ -6,6 +6,7 @@ const {
 } = require('discord.js');
 const { COLORS, EMOJI, BRAND, PRIORITY_COLOR, PRIORITY_EMOJI } = require('../theme');
 const { ts, cap, strikeBar, truncate } = require('../utils/format');
+const { getReps } = require('../utils/partnerChannel');
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
@@ -21,7 +22,7 @@ function sep(divider = true) {
   return new SeparatorBuilder().setDivider(divider).setSpacing(1);
 }
 
-function buildContainer(parts, color = COLORS.primary, ephemeral = false) {
+function buildContainer(parts, color = COLORS.primary, flags = MessageFlags.IsComponentsV2) {
   const container = new ContainerBuilder().setAccentColor(color);
   for (const c of parts) {
     if (c instanceof TextDisplayBuilder)      container.addTextDisplayComponents(c);
@@ -30,19 +31,17 @@ function buildContainer(parts, color = COLORS.primary, ephemeral = false) {
     else if (c instanceof ActionRowBuilder)   container.addActionRowComponents(c);
     else if (c instanceof MediaGalleryBuilder) container.addMediaGalleryComponents(c);
   }
-  let flags = MessageFlags.IsComponentsV2;
-  if (ephemeral) flags |= MessageFlags.Ephemeral;
   return { components: [container], flags };
 }
 
 /** Wraps components in a Container and returns a sendable payload */
-function payload(components, color = COLORS.primary, ephemeral = false) {
-  return buildContainer(components, color, ephemeral);
+function payload(components, color = COLORS.primary, flags = MessageFlags.IsComponentsV2) {
+  return buildContainer(components, color, flags);
 }
 
 // ─── generic cards ──────────────────────────────────────────────────────────
 
-function card({ title, description, color = COLORS.primary, fields = [], buttons = [], ephemeral = false, branding = null, guildId = null }) {
+function card({ title, description, color = COLORS.primary, fields = [], buttons = [], flags = MessageFlags.IsComponentsV2, branding = null, guildId = null }) {
   if (branding?.color) color = branding.color;
   const parts = [
     new TextDisplayBuilder().setContent(`## ${title}`),
@@ -58,34 +57,35 @@ function card({ title, description, color = COLORS.primary, fields = [], buttons
     parts.push(sep(false), row);
   }
   parts.push(sep(), footer(branding));
-  return payload(parts, color, ephemeral);
+  return payload(parts, color, flags);
 }
 
-function successCard(msg, ephemeral = true) {
-  return card({ title: `${EMOJI.success} Success`, description: msg, color: COLORS.success, ephemeral });
+function successCard(msg, flags = MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral) {
+  return card({ title: `${EMOJI.success} Success`, description: msg, color: COLORS.success, flags });
 }
 
-function errorCard(msg, ephemeral = true) {
-  return card({ title: `${EMOJI.error} Error`, description: msg, color: COLORS.error, ephemeral });
+function errorCard(msg, flags = MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral) {
+  return card({ title: `${EMOJI.error} Error`, description: msg, color: COLORS.error, flags });
 }
 
-function warningCard(msg, ephemeral = true) {
-  return card({ title: `${EMOJI.warning} Warning`, description: msg, color: COLORS.warning, ephemeral });
+function warningCard(msg, flags = MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral) {
+  return card({ title: `${EMOJI.warning} Warning`, description: msg, color: COLORS.warning, flags });
 }
 
-function infoCard(title, description, ephemeral = true) {
-  return card({ title, description, color: COLORS.primary, ephemeral });
+function infoCard(title, description, flags = MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral) {
+  return card({ title, description, color: COLORS.primary, flags });
 }
 
 // ─── partner cards ───────────────────────────────────────────────────────────
 
-function partnerCard(partner, ephemeral = false) {
+function partnerCard(partner, flags = MessageFlags.IsComponentsV2) {
   const buttons = [
     new ButtonBuilder().setLabel('Roblox Group').setURL(partner.robloxLink).setStyle(ButtonStyle.Link),
     new ButtonBuilder().setLabel('Discord Server').setURL(partner.discordInvite).setStyle(ButtonStyle.Link),
   ];
   const row = new ActionRowBuilder().addComponents(...buttons);
   const statusEmoji = EMOJI[partner.status] || EMOJI.active;
+  const reps = getReps(partner);
   const parts = [
     new TextDisplayBuilder().setContent(`## ${EMOJI.partner} ${partner.name}`),
     sep(),
@@ -93,7 +93,7 @@ function partnerCard(partner, ephemeral = false) {
   if (BRAND.logoUrl) {
     parts.push(new SectionBuilder().addComponents(
       new TextDisplayBuilder().setContent(
-        `${EMOJI.user} **Representative:** <@${partner.representativeId}>\n` +
+        `${EMOJI.user} **Representative:** ${reps.map(r => `<@${r}>`).join(', ')}\n` +
         `${EMOJI.calendar} **Partner since:** ${ts(partner.addedAt, 'D')}\n` +
         `**Status:** ${statusEmoji} ${cap(partner.status)}`
       ),
@@ -101,19 +101,20 @@ function partnerCard(partner, ephemeral = false) {
     ));
   } else {
     parts.push(new TextDisplayBuilder().setContent(
-      `${EMOJI.user} **Representative:** <@${partner.representativeId}>\n` +
+      `${EMOJI.user} **Representative:** ${reps.map(r => `<@${r}>`).join(', ')}\n` +
       `${EMOJI.calendar} **Partner since:** ${ts(partner.addedAt, 'D')}\n` +
       `**Status:** ${statusEmoji} ${cap(partner.status)}`
     ));
   }
   parts.push(sep(false), row, sep(), footer());
-  return payload(parts, COLORS.success, ephemeral);
+  return payload(parts, COLORS.success, flags);
 }
 
 function partnerInfoCard(partner, infractions, lastReview, ticketCount, activeStrikes, strikeLimit) {
   const statusEmoji = EMOJI[partner.status] || EMOJI.active;
+  const reps = getReps(partner);
   let desc =
-    `${EMOJI.user} **Representative:** <@${partner.representativeId}>\n` +
+    `${EMOJI.user} **Representative:** ${reps.map(r => `<@${r}>`).join(', ')}\n` +
     `${EMOJI.calendar} **Partner since:** ${ts(partner.addedAt, 'D')}\n` +
     `**Status:** ${statusEmoji} ${cap(partner.status)}\n\n` +
     `**Active Infractions:** ${strikeBar(activeStrikes, strikeLimit)}\n` +
@@ -125,7 +126,7 @@ function partnerInfoCard(partner, infractions, lastReview, ticketCount, activeSt
     new ButtonBuilder().setLabel('Roblox Group').setURL(partner.robloxLink).setStyle(ButtonStyle.Link),
     new ButtonBuilder().setLabel('Discord Server').setURL(partner.discordInvite).setStyle(ButtonStyle.Link),
   ];
-  return card({ title: `${EMOJI.partner} ${partner.name}`, description: desc, color: COLORS.success, buttons, ephemeral: true });
+  return card({ title: `${EMOJI.partner} ${partner.name}`, description: desc, color: COLORS.success, buttons, flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral });
 }
 
 function partnerListCards(partners, headerText) {
@@ -136,7 +137,7 @@ function partnerListCards(partners, headerText) {
 
   for (const p of partners) {
     const statusEmoji = EMOJI[p.status] || EMOJI.active;
-    const reps = (p.representativeIds?.length ? p.representativeIds : [p.representativeId]).filter(Boolean);
+    const reps = getReps(p);
     const repsMention = reps.map(r => `<@${r}>`).join(', ');
     const textBlock = new TextDisplayBuilder().setContent(
       `**${p.name}** ${statusEmoji}\n${EMOJI.user} ${repsMention}`
@@ -171,9 +172,10 @@ function renderInfractionCard(infraction, partner, issuedBy, activeStrikes, stri
 
   if (infraction.type === 'warning' || infraction.type === 'strike') {
     const key = infraction.type === 'warning' ? 'infraction_warning' : 'infraction_strike';
+    const reps = getReps(partner);
     const vars = {
       partner: partner.name,
-      rep: partner.representativeId ? `<@${partner.representativeId}>` : '',
+      rep: reps.length ? reps.map(r => `<@${r}>`).join(', ') : '',
       reason: infraction.reason,
     };
     const systemRows = forRepresentative
@@ -241,7 +243,7 @@ function infractionListCard(partner, infractions, page, totalPages, strikeCount,
       `> By <@${inf.issuedBy}> · \`${inf._id}\`\n\n`;
   }
   if (totalPages > 1) desc += `-# Page ${page + 1}/${totalPages}`;
-  return card({ title: `${EMOJI.report} Infractions — ${partner.name}`, description: desc, color: COLORS.dark, ephemeral: true });
+  return card({ title: `${EMOJI.report} Infractions — ${partner.name}`, description: desc, color: COLORS.dark, flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral });
 }
 
 function infractionEscalationCard(partner, activeStrikes, strikeLimit, infractionId) {
@@ -296,7 +298,7 @@ function ticketWelcomeCard(type, user, claimedBy = null, priority = 'normal', ti
     sep(),
     footer(),
   ];
-  return payload(parts, PRIORITY_COLOR[priority] || COLORS.primary);
+  return payload(parts, PRIORITY_COLOR[priority] || COLORS.primary, MessageFlags.IsComponentsV2);
 }
 
 function ticketRatingCard(ticketChannelName, ticketId, cfg = null) {
@@ -316,16 +318,17 @@ function ticketRatingCard(ticketChannelName, ticketId, cfg = null) {
     sep(),
     footer(),
   ];
-  return payload(parts, COLORS.primary, false);
+  return payload(parts, COLORS.primary, MessageFlags.IsComponentsV2);
 }
 
 // ─── review cards ────────────────────────────────────────────────────────────
 
 function reviewCard(partner, month, reviewText, mode, reviewLink = null) {
+  const reps = getReps(partner);
   const desc =
     `${reviewText}\n\n` +
     `**Partner:** ${partner.name}\n` +
-    `**Representative:** <@${partner.representativeId}>\n` +
+    `**Representative:** ${reps.map(r => `<@${r}>`).join(', ')}\n` +
     `${EMOJI.roblox} [Roblox Group](${partner.robloxLink}) · ${EMOJI.discord} [Discord](${partner.discordInvite})`;
 
   const buttons = [];
@@ -352,7 +355,7 @@ function reviewStatusCard(month, done, pending) {
   let desc = `**Month:** ${month}\n**Progress:** ${bar} ${done.length}/${total}\n\n`;
   if (done.length) desc += `**Completed ✅**\n${done.map(p => `> ${p.name}`).join('\n')}\n\n`;
   if (pending.length) desc += `**Pending ⏳**\n${pending.map(p => `> ${p.name}`).join('\n')}`;
-  return card({ title: `${EMOJI.review} Review Status — ${month}`, description: desc, color: COLORS.dark, ephemeral: true });
+  return card({ title: `${EMOJI.review} Review Status — ${month}`, description: desc, color: COLORS.dark, flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral });
 }
 
 function buildProgressBar(done, total, len = 10) {
@@ -445,7 +448,7 @@ function configPanel(cfg, rows = []) {
 
   const fields = [
     { name: '📢 Announcement Channel', value: `${set(cfg?.announcementChannel)} ${ch(cfg?.announcementChannel)}` },
-    { name: '📋 Review Channel',       value: `${set(cfg?.reviewChannel)} ${ch(cfg?.reviewChannel)}` },
+
     { name: '📝 Log Channel',          value: `${set(cfg?.logChannel)} ${ch(cfg?.logChannel)}` },
     { name: '📃 Partner List Channel', value: `${set(cfg?.partnerListChannel)} ${ch(cfg?.partnerListChannel)}` },
     { name: '🎫 Ticket Category',      value: `${set(cfg?.ticketCategory)} ${ch(cfg?.ticketCategory)}` },
@@ -460,7 +463,7 @@ function configPanel(cfg, rows = []) {
   for (const f of fields) desc += `${f.value} **${f.name}**\n`;
   if (!cfg?.logChannel) desc += `\n> ${EMOJI.warning} **Recommended:** Set a log channel to track all actions.`;
 
-  const payload = card({ title: `${EMOJI.config} Server Configuration`, description: desc, color: COLORS.dark, ephemeral: true });
+  const payload = card({ title: `${EMOJI.config} Server Configuration`, description: desc, color: COLORS.dark, flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral });
   if (rows.length) {
     payload.components = [...payload.components, ...rows];
   }
@@ -488,7 +491,7 @@ function automationPanel(cfg, rows = []) {
     `**Auto-Assign Rep Roles:** ${on(a.autoAssignRepRoles)}\n` +
     `**Weekly Event Digest:** ${on(a.weeklyEventDigest)}`;
 
-  const payload = card({ title: `${EMOJI.config} Automation Settings`, description: desc, color: COLORS.dark, ephemeral: true });
+  const payload = card({ title: `${EMOJI.config} Automation Settings`, description: desc, color: COLORS.dark, flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral });
   if (rows.length) {
     payload.components = [...payload.components, ...rows];
   }
@@ -498,7 +501,7 @@ function automationPanel(cfg, rows = []) {
 // ─── log card ────────────────────────────────────────────────────────────────
 
 function logCard(title, description, color = COLORS.dark) {
-  return card({ title: `${EMOJI.log} ${title}`, description, color, ephemeral: false });
+  return card({ title: `${EMOJI.log} ${title}`, description, color, flags: MessageFlags.IsComponentsV2 });
 }
 
 // ─── stats card ──────────────────────────────────────────────────────────────
@@ -512,7 +515,7 @@ function statsCard(data) {
     `**Active Infractions:** ${data.activeInfractions}\n` +
     `**Upcoming Events:** ${data.upcomingEvents}\n` +
     `-# Uptime: ${data.uptime}`;
-  return card({ title: `${EMOJI.stats} Server Stats`, description: desc, color: COLORS.dark, ephemeral: true });
+  return card({ title: `${EMOJI.stats} Server Stats`, description: desc, color: COLORS.dark, flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral });
 }
 
 // ─── doctor card ─────────────────────────────────────────────────────────────
@@ -525,7 +528,7 @@ function doctorCard(checks) {
     desc += '\n';
   }
   const allOk = checks.every(c => c.ok === true);
-  return card({ title: `${EMOJI.doctor} Bot Health Check`, description: desc, color: allOk ? COLORS.success : COLORS.warning, ephemeral: true });
+  return card({ title: `${EMOJI.doctor} Bot Health Check`, description: desc, color: allOk ? COLORS.success : COLORS.warning, flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral });
 }
 
 // ─── audit card ──────────────────────────────────────────────────────────────
@@ -539,7 +542,7 @@ function auditCard(entries, page, totalPages) {
     desc += '\n';
   }
   if (totalPages > 1) desc += `\n-# Page ${page + 1}/${totalPages}`;
-  return card({ title: `${EMOJI.audit} Audit Log`, description: desc || '*No entries.*', color: COLORS.dark, ephemeral: true });
+  return card({ title: `${EMOJI.audit} Audit Log`, description: desc || '*No entries.*', color: COLORS.dark, flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral });
 }
 
 module.exports = {

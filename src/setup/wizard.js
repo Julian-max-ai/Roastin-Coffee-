@@ -56,7 +56,7 @@ async function renderStep(interaction, stepId, isUpdate = false) {
     controls.push(row);
     if (cfg?.logChannel) desc += `\n**Log:** <#${cfg.logChannel}>`;
     if (cfg?.transcriptChannel) desc += `\n**Transcript:** <#${cfg.transcriptChannel}>`;
-    if (cfg?.reviewChannel) desc += `\n**Review:** <#${cfg.reviewChannel}>`;
+
     if (cfg?.announcementChannel) desc += `\n**Announcement:** <#${cfg.announcementChannel}>`;
     if (cfg?.partnerListChannel) desc += `\n**Partner List:** <#${cfg.partnerListChannel}>`;
   }
@@ -100,7 +100,7 @@ async function renderStep(interaction, stepId, isUpdate = false) {
     description: desc,
     color: COLORS.primary,
     buttons: [],
-    ephemeral: true,
+    flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
   });
   // Add controls to the card's components by rebuilding
   // Since card() doesn't accept component rows directly in buttons param easily,
@@ -127,7 +127,7 @@ async function renderStep(interaction, stepId, isUpdate = false) {
   parts.push(require('../ui').footer());
 
   const { buildContainer } = require('../ui');
-  const container = buildContainer(parts, COLORS.primary, true);
+  const container = buildContainer(parts, COLORS.primary, MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral);
 
   if (isUpdate) {
     await interaction.update(container).catch(() => interaction.editReply(container));

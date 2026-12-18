@@ -1,5 +1,5 @@
 'use strict';
-const { SlashCommandBuilder, PermissionFlagsBits, ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, MessageFlags } = require('discord.js');
+const { SlashCommandBuilder, PermissionFlagsBits, ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, MessageFlags, UserSelectMenuBuilder } = require('discord.js');
 const GuildConfig        = require('../models/GuildConfig');
 const Partner            = require('../models/Partner');
 const ReviewSubmission   = require('../models/ReviewSubmission');
@@ -7,6 +7,7 @@ const ReviewRequest      = require('../models/ReviewRequest');
 const { reviewCard, reviewResultCard, reviewStatusCard, errorCard, successCard, logCard } = require('../ui');
 const { EMOJI } = require('../theme');
 const { audit } = require('../utils/audit');
+const { getReps } = require('../utils/partnerChannel');
 
 function currentMonth() {
   const d = new Date();
@@ -17,12 +18,16 @@ function monthLabel() {
   return new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' });
 }
 
+// Temporary storage for multi-page review drafts: key = `${userId}:${partnerId}`, value = { answers: [], page: number }
+const reviewDrafts = new Map();
+
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('review')
     .setDescription('Monthly partnership review system.')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
-    .addSubcommand(s => s.setName('send').setDescription('Manually send the monthly partnership review.'))
+    .addSubcommand(s => s.setName('send').setDescription('Manually send the monthly partnership review.')
+      .addUserOption(o => o.setName('partner').setDescription('Send review to a specific partner (optional)').setAutocomplete(true)))
     .addSubcommand(s => s.setName('status').setDescription('Show review completion status for the current month.')),
 
   async execute(interaction) {
@@ -30,7 +35,8 @@ module.exports = {
     const sub = interaction.options.getSubcommand();
 
     if (sub === 'send') {
-      const result = await sendMonthlyReviews(interaction.client, interaction.guildId);
+      const targetPartner = interaction.options.getUser('partner');
+      const result = await sendMonthlyReviews(interaction.client, interaction.guildId, targetPartner ? targetPartner.id : null);
       const failed = result.failed.length ? `\n**Failed:** ${result.failed.map(f => `• ${f.partner} (${f.reason})`).join('\n')}` : '';
       return interaction.editReply(successCard(`Monthly review sent to **${result.sent}** partner(s) (${result.skippedExisting} already had a pending review).${failed}`));
     }
@@ -51,7 +57,7 @@ module.exports = {
   },
 };
 
-async function sendMonthlyReviews(client, targetGuildId = null) {
+async function sendMonthlyReviews(client, targetGuildId = null, targetPartnerId = null) {
   const configs = targetGuildId
     ? await GuildConfig.find({ guildId: targetGuildId })
     : await GuildConfig.find({});
@@ -59,14 +65,15 @@ async function sendMonthlyReviews(client, targetGuildId = null) {
   const result = { sent: 0, skippedExisting: 0, failed: [] };
   for (const cfg of configs) {
     try {
-      const partners = await Partner.find({ guildId: cfg.guildId, status: 'active' });
+      const partnerFilter = { guildId: cfg.guildId, status: { $in: ['active', 'probation'] } };
+      if (targetPartnerId) partnerFilter._id = targetPartnerId;
+      const partners = await Partner.find(partnerFilter);
       if (!partners.length) continue;
 
       const month = currentMonth();
 
       for (const partner of partners) {
         // Check if already sent this month
-        const ReviewRequest = require('../models/ReviewRequest');
         const existing = await ReviewRequest.findOne({ guildId: cfg.guildId, partnerId: partner._id, month }).catch(() => null);
         if (existing) {
           result.skippedExisting++;
@@ -88,7 +95,7 @@ async function sendMonthlyReviews(client, targetGuildId = null) {
           continue;
         }
 
-        const reps = partner.representativeIds?.length ? partner.representativeIds : [partner.representativeId];
+        const reps = getReps(partner);
 
         // Ping all reps
         await channel.send({ content: reps.map(r => `<@${r}>`).join(' '), allowedMentions: { users: reps } }).catch(() => {});
@@ -96,7 +103,7 @@ async function sendMonthlyReviews(client, targetGuildId = null) {
         // Send review card — use dweeb design if set, otherwise standard card
         const { renderMessage, getText } = require('../utils/texts');
         const { reviewCard } = require('../ui');
-        const reviewText = getText(cfg, 'review_intro', { partner: partner.name, rep: `<@${partner.representativeId}>`, month });
+        const reviewText = getText(cfg, 'review_intro', { partner: partner.name, rep: reps.map(r => `<@${r}>`).join(', '), month });
         const systemRows = [];
         if (cfg.reviewMode === 'link' && cfg.reviewLink) {
           systemRows.push({ type: 2, style: 5, label: 'Complete Review', url: cfg.reviewLink });
@@ -105,7 +112,7 @@ async function sendMonthlyReviews(client, targetGuildId = null) {
         }
         const rendered = renderMessage(cfg, 'review_intro', {
           partner: partner.name,
-          rep: `<@${partner.representativeId}>`,
+          rep: reps.map(r => `<@${r}>`).join(', '),
           reps: reps.map(r => `<@${r}>`).join(', '),
           month,
         }, systemRows);
@@ -148,13 +155,21 @@ async function sendMonthlyReviews(client, targetGuildId = null) {
   return result;
 }
 
+async function handleReviewAutocomplete(interaction) {
+  const focused = interaction.options.getFocused().toLowerCase();
+  const partners = await Partner.find({ guildId: interaction.guildId, status: { $in: ['active', 'probation'] } });
+  await interaction.respond(
+    partners.filter(p => p.name.toLowerCase().includes(focused)).slice(0, 25).map(p => ({ name: p.name, value: p.id }))
+  );
+}
+
 async function handleReviewStart(interaction) {
   const partnerId = interaction.customId.split(':')[1];
   const partner   = await Partner.findById(partnerId).catch(() => null);
   if (!partner) return interaction.reply(errorCard('Partner not found.'));
 
   const cfg = await GuildConfig.findOne({ guildId: interaction.guildId });
-  const reps = partner.representativeIds?.length ? partner.representativeIds : [partner.representativeId];
+  const reps = getReps(partner);
   const isRep = reps.includes(interaction.user.id);
   const isStaffUser = require('../utils/permissions').isStaff(interaction.member, cfg);
   if (!isRep && !isStaffUser) {
@@ -165,19 +180,39 @@ async function handleReviewStart(interaction) {
   const existing = await ReviewSubmission.findOne({ guildId: interaction.guildId, partnerId, month });
   if (existing) return interaction.reply(errorCard('You have already submitted a review for this month.'));
 
-  const questions = (cfg?.reviewQuestions || []).slice(0, 5);
+  const questions = (cfg?.reviewQuestions || []);
+
+  if (questions.length === 0) {
+    return interaction.reply(errorCard('No review questions configured. Ask an admin to set them via `/config`.'));
+  }
+
+  // Initialize draft for multi-page review
+  const draftKey = `${interaction.user.id}:${partnerId}`;
+  reviewDrafts.set(draftKey, { answers: [], page: 0, partnerId, questions });
+
+  // Discord modals support max 5 text inputs. Split across pages if more.
+  const page = parseInt(interaction.customId.split(':')[2] || '0', 10);
+  const pageQuestions = questions.slice(page * 5, (page + 1) * 5);
 
   const modal = new ModalBuilder()
-    .setCustomId(`review_submit:${partnerId}`)
+    .setCustomId(`review_submit:${partnerId}:${page}`)
     .setTitle(`Monthly Review — ${partner.name}`.slice(0, 45));
 
-  for (let i = 0; i < questions.length; i++) {
+  for (let i = 0; i < pageQuestions.length; i++) {
+    const qIdx = page * 5 + i;
     modal.addComponents(new ActionRowBuilder().addComponents(
       new TextInputBuilder()
-        .setCustomId(`q${i}`)
-        .setLabel(questions[i].slice(0, 45))
+        .setCustomId(`q${qIdx}`)
+        .setLabel(pageQuestions[i].slice(0, 45))
         .setStyle(TextInputStyle.Paragraph)
         .setRequired(true)
+    ));
+  }
+
+  // If more pages remain, add a continue button
+  if (questions.length > (page + 1) * 5) {
+    modal.addComponents(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`review_continue:${partnerId}:${page + 1}`).setLabel('Continue → Next Page').setStyle(ButtonStyle.Primary)
     ));
   }
 
@@ -185,14 +220,56 @@ async function handleReviewStart(interaction) {
 }
 
 async function handleReviewSubmit(interaction) {
-  const partnerId = interaction.customId.replace('review_submit:', '');
+  const parts = interaction.customId.split(':');
+  const partnerId = parts[1];
+  const page = parseInt(parts[2] || '0', 10);
   const partner   = await Partner.findById(partnerId).catch(() => null);
   if (!partner) return interaction.reply(errorCard('Partner not found.'));
 
   const cfg = await GuildConfig.findOne({ guildId: interaction.guildId }).catch(() => null);
-  const questions = (cfg?.reviewQuestions || []).slice(0, 5);
-  const answers   = questions.map((_, i) => interaction.fields.getTextInputValue(`q${i}`));
+  const questions = (cfg?.reviewQuestions || []);
   const month     = currentMonth();
+
+  // Collect answers from this page
+  const pageAnswers = [];
+  let qIdx = 0;
+  while (true) {
+    const val = interaction.fields.getTextInputValue(`q${page * 5 + qIdx}`);
+    if (val === null || val === undefined) break;
+    pageAnswers.push(val);
+    qIdx++;
+  }
+
+  // Accumulate in draft
+  const draftKey = `${interaction.user.id}:${partnerId}`;
+  const draft = reviewDrafts.get(draftKey) || { answers: [], page: 0, partnerId, questions };
+  draft.answers.push(...pageAnswers);
+  reviewDrafts.set(draftKey, draft);
+
+  // If more pages, show next modal
+  if (pageAnswers.length > 0 && (page + 1) * 5 < questions.length) {
+    const nextPage = page + 1;
+    const nextPageQuestions = questions.slice(nextPage * 5, (nextPage + 1) * 5);
+    const modal = new ModalBuilder()
+      .setCustomId(`review_submit:${partnerId}:${nextPage}`)
+      .setTitle(`Monthly Review — ${partner.name} (cont.)`.slice(0, 45));
+
+    for (let i = 0; i < nextPageQuestions.length; i++) {
+      const qi = nextPage * 5 + i;
+      modal.addComponents(new ActionRowBuilder().addComponents(
+        new TextInputBuilder()
+          .setCustomId(`q${qi}`)
+          .setLabel(nextPageQuestions[i].slice(0, 45))
+          .setStyle(TextInputStyle.Paragraph)
+          .setRequired(true)
+      ));
+    }
+    return interaction.showModal(modal);
+  }
+
+  // Finalize: all answers collected
+  const answers = draft.answers;
+  reviewDrafts.delete(draftKey);
 
   // Idempotent: upsert so double-submit doesn't error
   await ReviewSubmission.findOneAndUpdate(

@@ -7,6 +7,7 @@ const { infractionCard, infractionListCard, infractionEscalationCard, infraction
 const { cap, ts, strikeBar, truncate } = require('../utils/format');
 const { paginate } = require('../utils/pagination');
 const { isStaff } = require('../utils/permissions');
+const { getReps } = require('../utils/partnerChannel');
 const { getText, renderMessage } = require('../utils/texts');
 const { EMOJI, STRIKE_LIMIT, PAGE_SIZE, COLORS } = require('../theme');
 const { audit } = require('../utils/audit');
@@ -108,7 +109,7 @@ module.exports = {
       }
 
       let dmFailed = false;
-      const reps = partner.representativeIds?.length ? partner.representativeIds : [partner.representativeId];
+      const reps = getReps(partner);
       for (const repId of reps) {
         try {
           const rep = await interaction.client.users.fetch(repId);
@@ -221,7 +222,8 @@ module.exports = {
     if (!partner) return interaction.reply(errorCard('Partner not found.'));
 
     // Only the representative can appeal
-    if (interaction.user.id !== partner.representativeId) {
+    const reps = getReps(partner);
+    if (!reps.includes(interaction.user.id)) {
       return interaction.reply(errorCard('Only the partner representative can appeal this infraction.'));
     }
     if (inf.appealStatus !== 'none') {
@@ -301,8 +303,11 @@ module.exports = {
         await Partner.findByIdAndUpdate(partner._id, { status: newStatus });
       }
       try {
-        const rep = await interaction.client.users.fetch(partner.representativeId);
-        await rep.send(successCard(getText(cfg, 'appeal_accepted', { partner: partner.name, rep: `<@${partner.representativeId}>` }), false)).catch(() => {});
+        const reps = getReps(partner);
+        for (const repId of reps) {
+          const rep = await interaction.client.users.fetch(repId);
+          await rep.send(successCard(getText(cfg, 'appeal_accepted', { partner: partner.name, rep: `<@${repId}` }), false)).catch(() => {});
+        }
       } catch {}
       await interaction.update(successCard(`Appeal accepted — infraction removed for **${partner.name}**.`));
       await audit(guildId, interaction.user.id, 'appeal_accept', 'infraction', infractionId, { partnerId: partner._id.toString() });
@@ -325,8 +330,11 @@ module.exports = {
 
     await Infraction.findByIdAndUpdate(infractionId, { appealStatus: 'rejected', appealRejectReason: reason });
     try {
-      const rep = await interaction.client.users.fetch(partner.representativeId);
-      await rep.send(errorCard(getText(cfg, 'appeal_rejected', { partner: partner.name, rep: `<@${partner.representativeId}>`, reason }), false)).catch(() => {});
+      const reps = getReps(partner);
+      for (const repId of reps) {
+        const rep = await interaction.client.users.fetch(repId);
+        await rep.send(errorCard(getText(cfg, 'appeal_rejected', { partner: partner.name, rep: `<@${repId}>`, reason }), false)).catch(() => {});
+      }
     } catch {}
     await interaction.update(successCard(`Appeal rejected for **${partner.name}**.`));
     await audit(guildId, interaction.user.id, 'appeal_reject', 'infraction', infractionId, { partnerId: partner._id.toString(), reason });

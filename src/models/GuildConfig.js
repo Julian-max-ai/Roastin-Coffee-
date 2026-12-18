@@ -45,6 +45,7 @@ const GuildConfigSchema = new Schema({
     infractionExpiryStrike:   { type: Number, default: 180 }, // days, 0=never
     reviewReminderDays:       { type: Number, default: 7 },
     reviewOverdueDays:        { type: Number, default: 14 },
+    reviewForNewPartners:     { type: Boolean, default: true },
     eventReminderHours:       { type: Number, default: 1 },
     anniversaryAnnouncements: { type: Boolean, default: true },
     inviteHealthCheck:        { type: Boolean, default: true },

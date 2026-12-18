@@ -12,8 +12,10 @@ async function createPartnerChannel(guild, partner, cfg) {
     { id: guild.members.me.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.ReadMessageHistory] },
   ];
 
+const { getReps } = require('./partnerChannel');
+
   // Add reps
-  const reps = partner.representativeIds?.length ? partner.representativeIds : [partner.representativeId];
+  const reps = getReps(partner);
   for (const repId of reps) {
     overwrites.push({ id: repId, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] });
   }

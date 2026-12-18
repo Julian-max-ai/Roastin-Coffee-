@@ -7,6 +7,7 @@ const { isRobloxLink, isDiscordInvite, ts } = require('../utils/format');
 const { renderMessage } = require('../utils/texts');
 const { paginate } = require('../utils/pagination');
 const { isStaff } = require('../utils/permissions');
+const { getReps } = require('../utils/partnerChannel');
 const { EMOJI, PAGE_SIZE, COLORS } = require('../theme');
 
 module.exports = {
@@ -36,7 +37,7 @@ module.exports = {
       .addStringOption(o => o.setName('name').setDescription('Partner name').setRequired(true).setAutocomplete(true))),
 
   async autocomplete(interaction) {
-    const partners = await Partner.find({ guildId: interaction.guildId });
+    const partners = await Partner.find({ guildId: interaction.guildId, status: { $ne: 'removed' } });
     const focused  = interaction.options.getFocused().toLowerCase();
     await interaction.respond(
       partners.filter(p => p.name.toLowerCase().includes(focused)).slice(0, 25).map(p => ({ name: p.name, value: p.name }))
@@ -157,7 +158,7 @@ module.exports = {
       const partner = await Partner.findOne({ guildId, name });
       if (!partner) return interaction.editReply(errorCard(`No partner named **${name}** found.`));
 
-      const reps = partner.representativeIds?.length ? [...partner.representativeIds] : [partner.representativeId].filter(Boolean);
+      const reps = getReps(partner);
       const changes = [];
 
       if (interaction.options.getString('roblox')) {
@@ -237,7 +238,7 @@ module.exports = {
       const { items, totalPages, page, row } = paginate(all, 0, PAGE_SIZE, 'partners');
       let desc = `**${all.length} active partner(s)**\n\n`;
       for (const pt of items) {
-        const reps = pt.representativeIds?.length ? pt.representativeIds : [pt.representativeId];
+        const reps = getReps(pt);
         desc += `**${pt.name}** — ${reps.map(r => `<@${r}>`).join(', ')}${pt.channelId ? '' : ' ⚠️ no channel'}\n> Since ${ts(pt.addedAt, 'D')}\n\n`;
       }
       if (totalPages > 1) desc += `-# Page ${page + 1}/${totalPages}`;
@@ -263,7 +264,7 @@ async function updatePartnerList(client, guildId) {
   const channel = await client.channels.fetch(cfg.partnerListChannel).catch(() => null);
   if (!channel) return;
 
-  const partners = await Partner.find({ guildId });
+  const partners = await Partner.find({ guildId, status: { $ne: 'removed' } });
   const { getText } = require('../utils/texts');
   const header   = getText(cfg, 'partner_list_header', {}) || cfg.partnerListText || `## ${EMOJI.partner} Our Partners\n\n`;
   const payloads = partners.length
@@ -326,10 +327,14 @@ async function handlePartnerRemoveConfirm(interaction) {
     return interaction.reply(errorCard('Only staff can remove partners.'));
   }
 
-  const partner = await Partner.findOneAndDelete({ _id: partnerId, guildId });
+  const partner = await Partner.findOneAndUpdate(
+    { _id: partnerId, guildId },
+    { status: 'removed', removedAt: new Date() },
+    { new: true }
+  );
   if (!partner) return interaction.update(errorCard('Partner not found.'));
 
-  await interaction.update(successCard(`**${partner.name}** has been removed.`));
+  await interaction.update(successCard(`**${partner.name}** has been removed (soft-delete).`));
   await updatePartnerList(interaction.client, guildId);
   await sendLog(interaction.client, guildId, `🗑️ Partner Removed`, `**${partner.name}** removed by <@${interaction.user.id}>`);
 }

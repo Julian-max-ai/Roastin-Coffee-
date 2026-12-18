@@ -10,11 +10,22 @@ async function runCatchup(client) {
     
     for (const cfg of configs) {
       try {
-        // Check if monthly review was sent this month
-        const existing = await ReviewRequest.countDocuments({ guildId: cfg.guildId, month });
-        if (existing === 0 && now.getDate() <= 3) {
-          console.log(`[catchup] Sending missed monthly reviews for guild ${cfg.guildId}`);
-          await sendMonthlyReviews(client, cfg.guildId).catch(err => console.error('[catchup]', err));
+        // Per-partner: send review to active/probation partners without a request this month
+        const partners = await require('../models/Partner').find({
+          guildId: cfg.guildId,
+          status: { $in: ['active', 'probation'] },
+        }).catch(() => []);
+
+        for (const partner of partners) {
+          try {
+            const existing = await ReviewRequest.findOne({ guildId: cfg.guildId, partnerId: partner._id, month }).catch(() => null);
+            if (existing) continue;
+            // Only catch up within first 3 days of month
+            if (now.getDate() > 3) continue;
+            await sendMonthlyReviews(client, cfg.guildId, partner._id.toString()).catch(err => console.error('[catchup]', err));
+          } catch (err) {
+            console.error('[catchup] partner error:', err.message);
+          }
         }
       } catch (err) {
         console.error('[catchup] guild error:', err.message);

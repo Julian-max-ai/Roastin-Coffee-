@@ -2,6 +2,9 @@
 const { MessageFlags } = require('discord.js');
 const { errorCard, successCard } = require('../ui');
 const { ts } = require('../utils/format');
+const Partner = require('../models/Partner');
+const GuildConfig = require('../models/GuildConfig');
+const { getReps } = require('../utils/partnerChannel');
 
 module.exports = {
   name: 'interactionCreate',
@@ -64,12 +67,27 @@ async function route(interaction, client) {
   if (interaction.isAutocomplete()) {
     const cmd = client.commands.get(interaction.commandName);
     if (cmd?.autocomplete) await cmd.autocomplete(interaction);
+    // review partner autocomplete
+    if (interaction.commandName === 'review') {
+      return require('../commands/review').handleReviewAutocomplete(interaction);
+    }
     return;
   }
 
   // ── Modal submits ───────────────────────────────────────────────────────────
   if (interaction.isModalSubmit()) {
     const id = interaction.customId;
+
+    // Staff-level modals
+    const staffModalPrefixes = ['ticket_staff_close:', 'infraction_appeal_submit:', 'appeal_reject_reason:'];
+    const isStaffModal = staffModalPrefixes.some(p => id.startsWith(p));
+    if (isStaffModal) {
+      const cfg = await (require('../models/GuildConfig')).findOne({ guildId: interaction.guildId }).catch(() => null);
+      const { requireLevel } = require('../utils/permissions');
+      const ok = await requireLevel(interaction, 'STAFF', client);
+      if (!ok) return interaction.reply({ content: 'You need the Public Relations Staff role to use this modal.', flags: MessageFlags.Ephemeral });
+    }
+
     if (id.startsWith('dweeb_send:') || id.startsWith('dweeb_edit:')) {
       return require('../commands/dweeb').handleDweebModal(interaction);
     }
@@ -109,19 +127,42 @@ async function route(interaction, client) {
   const cfgTextButtonPrefixes = ['cfg_text_edit:', 'cfg_text_dweeb:', 'cfg_text_remove:', 'cfg_text_preview:'];
   const cfgTextModalPrefixes = ['cfg_text_modal:', 'cfg_text_dweeb_modal:'];
 
-  if (
+  const isCfgInteraction =
     (interaction.isStringSelectMenu()  && (cfgIds.includes(interaction.customId) || interaction.customId.startsWith('cfg_text_pick:'))) ||
     (interaction.isChannelSelectMenu() && cfgChannelIds(interaction.customId)) ||
     (interaction.isRoleSelectMenu()    && cfgRoleIds.includes(interaction.customId)) ||
     (interaction.isButton()            && (cfgButtonIds.includes(interaction.customId) || cfgTextButtonPrefixes.some(p => interaction.customId.startsWith(p)))) ||
-    (interaction.isModalSubmit()       && (cfgTextModalPrefixes.some(p => interaction.customId.startsWith(p)) || interaction.customId.startsWith('cfg_text_modal:')))
-  ) {
+    (interaction.isModalSubmit()       && (cfgTextModalPrefixes.some(p => interaction.customId.startsWith(p)) || interaction.customId.startsWith('cfg_text_modal:')));
+
+  if (isCfgInteraction) {
+    const cfg = await (require('../models/GuildConfig')).findOne({ guildId: interaction.guildId }).catch(() => null);
+    const { requireLevel } = require('../utils/permissions');
+    const ok = await requireLevel(interaction, 'ADMIN', client);
+    if (!ok) return interaction.reply({ content: 'You need the Admin role to use this menu.', flags: MessageFlags.Ephemeral });
     return handleConfigInteraction(interaction);
   }
 
   // ── Buttons ─────────────────────────────────────────────────────────────────
   if (interaction.isButton()) {
     const id = interaction.customId;
+
+    // Permission check for config buttons (ADMIN)
+    if (id.startsWith('cfg_')) {
+      const cfg = await (require('../models/GuildConfig')).findOne({ guildId: interaction.guildId }).catch(() => null);
+      const { requireLevel } = require('../utils/permissions');
+      const ok = await requireLevel(interaction, 'ADMIN', client);
+      if (!ok) return interaction.reply({ content: 'You need the Admin role to use this button.', flags: MessageFlags.Ephemeral });
+    }
+
+    // Permission check for staff/admin buttons
+    const staffButtonPrefixes = ['ticket_claim', 'ticket_release', 'ticket_close', 'ticket_close_request', 'ticket_priority', 'ticket_notes', 'infraction_', 'partner_', 'review_admin', 'appeal_', 'event_approve', 'event_deny', 'event_interest'];
+    const isStaffButton = staffButtonPrefixes.some(p => id.startsWith(p)) || id === 'ticket_claim' || id === 'ticket_release' || id === 'ticket_close' || id === 'ticket_close_request';
+    if (isStaffButton) {
+      const cfg = await (require('../models/GuildConfig')).findOne({ guildId: interaction.guildId }).catch(() => null);
+      const { requireLevel } = require('../utils/permissions');
+      const ok = await requireLevel(interaction, 'STAFF', client);
+      if (!ok) return interaction.reply({ content: 'You need the Public Relations Staff role to use this button.', flags: MessageFlags.Ephemeral });
+    }
 
     // Setup wizard buttons
     if (id.startsWith('setup:')) {
@@ -163,7 +204,7 @@ async function route(interaction, client) {
         const { items, totalPages, page, row } = paginate(all, targetPage, PAGE_SIZE, 'partners');
         let desc = `**${all.length} active partner(s)**\n\n`;
         for (const pt of items) {
-          desc += `**${pt.name}** — <@${pt.representativeId}>\n> Since ${ts(pt.addedAt, 'D')}\n\n`;
+          desc += `**${pt.name}** — <@${getReps(pt)[0]}>\n> Since ${ts(pt.addedAt, 'D')}\n\n`;
         }
         if (totalPages > 1) desc += `-# Page ${page + 1}/${totalPages}`;
         const res = infoCard(`${EMOJI.partner} Partner List`, desc, true);
@@ -199,6 +240,40 @@ async function route(interaction, client) {
     if (id === 'ticket_close_request')             return require('../commands/ticket-panel').handleTicketCloseRequest(interaction);
     if (id === 'ticket_claim')                  return require('../commands/ticket-panel').handleTicketClaim(interaction);
     if (id.startsWith('review_start:'))         return require('../commands/review').handleReviewStart(interaction);
+    if (id.startsWith('review_continue:')) {
+      const parts = id.split(':');
+      const partnerId = parts[1];
+      const page = parts[2];
+      const partner = await Partner.findById(partnerId).catch(() => null);
+      if (!partner) return interaction.reply(errorCard('Partner not found.'));
+      const cfg = await GuildConfig.findOne({ guildId: interaction.guildId }).catch(() => null);
+      const questions = (cfg?.reviewQuestions || []);
+      // Re-initialize draft and show next page modal
+      const draftKey = `${interaction.user.id}:${partnerId}`;
+      reviewDrafts.set(draftKey, { answers: [], page: 0, partnerId, questions });
+      // We need to show the modal for this page - call handleReviewStart with modified customId
+      const { ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, ButtonBuilder } = require('discord.js');
+      const pageQuestions = questions.slice(page * 5, (page + 1) * 5);
+      const modal = new ModalBuilder()
+        .setCustomId(`review_submit:${partnerId}:${page}`)
+        .setTitle(`Monthly Review — ${partner.name}`.slice(0, 45));
+      for (let i = 0; i < pageQuestions.length; i++) {
+        const qi = page * 5 + i;
+        modal.addComponents(new ActionRowBuilder().addComponents(
+          new TextInputBuilder()
+            .setCustomId(`q${qi}`)
+            .setLabel(pageQuestions[i].slice(0, 45))
+            .setStyle(TextInputStyle.Paragraph)
+            .setRequired(true)
+        ));
+      }
+      if (questions.length > (page + 1) * 5) {
+        modal.addComponents(new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId(`review_continue:${partnerId}:${page + 1}`).setLabel('Continue → Next Page').setStyle(ButtonStyle.Primary)
+        ));
+      }
+      return interaction.showModal(modal);
+    }
     if (id.startsWith('event_approve:') || id.startsWith('event_deny:')) {
       return require('../commands/event-request').handleEventDecision(interaction);
     }

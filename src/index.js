@@ -14,16 +14,24 @@ if (process.env.ENABLE_MESSAGE_CONTENT === 'true') intents.push(GatewayIntentBit
 const client = new Client({ intents });
 client.commands = new Collection();
 
-// Load commands
+// Load commands (each in try/catch so one broken file never stops the bot)
 for (const file of fs.readdirSync(path.join(__dirname, 'commands')).filter(f => f.endsWith('.js'))) {
-  const cmd = require(path.join(__dirname, 'commands', file));
-  if (cmd.data && cmd.execute) client.commands.set(cmd.data.name, cmd);
+  try {
+    const cmd = require(path.join(__dirname, 'commands', file));
+    if (cmd.data && cmd.execute) client.commands.set(cmd.data.name, cmd);
+  } catch (err) {
+    console.error(`[command load] ${file}: ${err.message}`);
+  }
 }
 
-// Load events
+// Load events (each in try/catch so one broken file never stops the bot)
 for (const file of fs.readdirSync(path.join(__dirname, 'events')).filter(f => f.endsWith('.js'))) {
-  const ev = require(path.join(__dirname, 'events', file));
-  client[ev.once ? 'once' : 'on'](ev.name, (...args) => ev.execute(...args, client));
+  try {
+    const ev = require(path.join(__dirname, 'events', file));
+    client[ev.once ? 'once' : 'on'](ev.name, (...args) => ev.execute(...args, client));
+  } catch (err) {
+    console.error(`[event load] ${file}: ${err.message}`);
+  }
 }
 
 // Global error handling — prevent worker crash
